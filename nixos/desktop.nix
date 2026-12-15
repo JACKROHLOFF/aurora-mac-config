@@ -76,7 +76,15 @@ in
     gnome-text-editor # plain text files
     foot # terminal
     waybar # menu bar
-    nwg-dock-hyprland # Dock
+    # Dock. Clicking an open app also brings its window to the front:
+    # Hyprland's focus alone leaves a floating window behind the others.
+    (nwg-dock-hyprland.overrideAttrs (o: {
+      postPatch = (o.postPatch or "") + ''
+        substituteInPlace hypr.go --replace-fail \
+          "\"dispatch hl.dsp.focus({ window = 'address:%s' })\"" \
+          "\"eval hl.dispatch(hl.dsp.focus({ window = 'address:%s' })); hl.dispatch(hl.dsp.window.bring_to_top())\""
+      '';
+    }))
     # Plain notifications, when the Control Center is off (it shows them
     # otherwise). Without its D-Bus file, so it can't start by itself and
     # take notifications away from the Control Center.

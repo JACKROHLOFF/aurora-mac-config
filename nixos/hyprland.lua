@@ -131,6 +131,9 @@ hl.config({
         -- Draw the pointer in software. The Mac's hardware cursor lags behind
         -- and drifts away from where clicks land.
         no_hardware_cursors = true,
+        -- The pointer stays where you left it when a window is brought
+        -- forward (Dock, ⌘Tab), as on macOS.
+        no_warps = true,
     },
 
     animations = {
