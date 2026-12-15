@@ -304,12 +304,19 @@ local function app_key(keys, mods, key, term)
     end, { repeating = true })
 end
 
--- Every app's own ⌘ shortcuts: ⌘C ⌘V ⌘X ⌘Z ⌘A ⌘S ⌘F ⌘T ⌘N ⌘R ⌘L ⌘P ⌘O…,
+-- Every app's own ⌘ shortcuts: ⌘C ⌘V ⌘X ⌘A ⌘S ⌘F ⌘T ⌘N ⌘R ⌘L ⌘P ⌘O…,
 -- and with ⇧ (⇧⌘T reopens a tab, ⇧⌘Z redoes). ⌘F ⌘K ⌘H ⌘M ⌘Q ⌘W are below.
-for key in ("abcdegijlnoprstuvxyz"):gmatch(".") do
+for key in ("abcdegijlnoprstuvxy"):gmatch(".") do
     app_key(mod .. " + " .. key, "CTRL", key, "CTRL + SHIFT")
     app_key(mod .. " + SHIFT + " .. key, "CTRL + SHIFT", key)
 end
+-- ⌘Z undoes: Ctrl + Z in apps; in a terminal Ctrl + / (sent as Ctrl + _,
+-- the shell's and Claude Code's undo), since Ctrl + Z there pauses a program.
+hl.bind(mod .. " + z", function()
+    if in_terminal() then hl.dispatch(send({ mods = "CTRL", key = "slash" }))
+    else hl.dispatch(send({ mods = "CTRL", key = "z" })) end
+end, { repeating = true })
+app_key(mod .. " + SHIFT + z", "CTRL + SHIFT", "z")
 for key in ("fkw"):gmatch(".") do app_key(mod .. " + SHIFT + " .. key, "CTRL + SHIFT", key) end
 -- ⌘K clears the terminal (Ctrl + L); ⌘F searches it (foot's Ctrl + Shift + R).
 hl.bind(mod .. " + k", function()

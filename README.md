@@ -63,7 +63,7 @@ The same as on a Mac: ⌘ is Command (Super), ⌥ Option, ⌃ Control, ⇧ Shift
 
 | Keys | Does |
 |---|---|
-| ⌘ C, ⌘ V, ⌘ X, ⌘ Z, ⇧ ⌘ Z, ⌘ A, ⌘ S, ⌘ F, ⌘ T, ⌘ N, ⌘ L, ⌘ R, ⌘ P… | The app's own command: copy, paste, cut, undo, redo, select all, save, find, new tab, new window, address bar, reload, print… |
+| ⌘ C, ⌘ V, ⌘ X, ⌘ Z, ⇧ ⌘ Z, ⌘ A, ⌘ S, ⌘ F, ⌘ T, ⌘ N, ⌘ L, ⌘ R, ⌘ P… | The app's own command: copy, paste, cut, undo, redo, select all, save, find, new tab, new window, address bar, reload, print… (⌘ Z also undoes typing in the Terminal) |
 | ⌘ 1 to ⌘ 9, ⌘ + / ⌘ − / ⌘ 0 | Pick a tab; zoom in, out, back to normal |
 | ⌘ [ / ⌘ ], ⇧ ⌘ [ / ⇧ ⌘ ] (or ⌥ ⌘ ← / →) | Back / forward; previous / next tab |
 | ⌘ ← / → / ↑ / ↓ | Start or end of the line / of the document (add ⇧ to select) |
