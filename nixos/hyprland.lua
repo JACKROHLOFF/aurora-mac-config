@@ -172,7 +172,10 @@ end
 anim("global",           6,   "out")
 anim("windows",          5,   "spring")
 anim("windowsIn",        4.5, "spring", "popin 92%")
-anim("windowsOut",       2.5, "out",    "popin 92%")
+-- Closing only fades, without shrinking: a closing window stops updating
+-- its outline and title bar, so if it shrank they'd linger at full size
+-- after the window had gone. Fading keeps the three as one piece.
+anim("windowsOut",       2.5, "out",    "popin 100%")
 anim("border",           4,   "out")
 anim("fade",             3,   "out")
 anim("layersIn",         3.5, "spring", "popin 96%")
