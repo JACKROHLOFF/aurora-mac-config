@@ -4,20 +4,28 @@
 # own files, so Aurora's updates keep applying underneath. Aurora is MIT
 # licensed; About keeps a "Built on Aurora" credit.
 #
-# The logo files are in branding/: poppy-logo.png (colour, transparent),
-# poppy-glyph.svg (one colour, for the menu bar). The originals are beside them.
+# The logo files are in branding/, traced from the owner's poppy drawing
+# (poppy-drawing-original.png): poppy-logo.svg (the orange poppy; every icon
+# and the boot logo are made from it), poppy-logo.png (the same, 1024 px) and
+# poppy-glyph.svg (one colour, for the menu bar).
 { config, lib, pkgs, ... }:
 let
   version = "1.0";
 
   # Every size of the logo the system needs, made from the two source files.
-  branding = pkgs.runCommand "poppyos-branding" { nativeBuildInputs = [ pkgs.imagemagick ]; } ''
+  branding = pkgs.runCommand "poppyos-branding" {
+    nativeBuildInputs = [ pkgs.imagemagick pkgs.librsvg ];
+  } ''
+    svg=${./branding/poppy-logo.svg}
     logo=${./branding/poppy-logo.png}
+    # Icons are drawn from the vector file at each size, so small ones stay sharp.
     for s in 16 22 24 32 48 64 96 128 256 512; do
       install -d $out/share/icons/hicolor/''${s}x''${s}/apps
-      magick $logo -resize ''${s}x''${s} $out/share/icons/hicolor/''${s}x''${s}/apps/poppyos.png
+      rsvg-convert -w $s -h $s $svg -o $out/share/icons/hicolor/''${s}x''${s}/apps/poppyos.png
     done
+    install -Dm644 $svg $out/share/icons/hicolor/scalable/apps/poppyos.svg
     install -Dm644 ${./branding/poppy-glyph.svg} $out/share/poppyos/poppy-glyph.svg
+    install -Dm644 $svg $out/share/poppyos/poppy-logo.svg
     install -Dm644 $logo $out/share/poppyos/poppy-logo.png
 
     # The boot logo. aura (the bootloader) draws it on black from the moment

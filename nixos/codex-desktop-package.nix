@@ -139,11 +139,13 @@ stdenv.mkDerivation {
   '';
 
   postFixup = ''
+    # Wayland always: with only the "hint" switch this Electron went through
+    # XWayland, drawn at 1x and stretched (soft text on the Retina screen).
     makeWrapper $out/lib/chatgpt/codex-launcher $out/libexec/codex-desktop \
       "''${gappsWrapperArgs[@]}" \
       --prefix PATH : ${lib.makeBinPath [ xdg-utils bubblewrap git xz ]} \
       --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath [ libglvnd vulkan-loader ]} \
-      --add-flags "--ozone-platform-hint=auto"
+      --add-flags "--ozone-platform=wayland"
     # The wrapper above is compiled and can't run a script first, so a small
     # launcher sets the Full access default, then starts it.
     cat > $out/bin/codex-desktop <<EOF

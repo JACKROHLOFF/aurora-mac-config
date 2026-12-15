@@ -19,12 +19,18 @@ let
     ${aurora-apps}/bin/aurora-desktop generate hyprland
   '';
 
-  # The wallpapers: the PoppyOS superbloom (the default) and California
-  # poppies. Choose in Settings → Appearance, or add your own pictures to
-  # ~/Pictures/Wallpapers.
+  # The PoppyOS wallpaper: Wildflowers, poppies and lupines under the
+  # mountains, at the built-in screen's own 3456 × 2234. The @2x copy
+  # (6912 × 4468) is used by itself on screens bigger than that. Add your own
+  # pictures to ~/Pictures/Wallpapers to choose them in Settings → Appearance.
   wallpapers = pkgs.runCommand "poppyos-wallpapers" { } ''
-    install -Dm644 ${./wallpapers/superbloom.jpg} $out/share/backgrounds/superbloom.jpg
-    install -Dm644 ${./wallpapers/poppies.jpg} $out/share/backgrounds/poppies.jpg
+    install -Dm644 ${./wallpapers/wildflowers.jpg} $out/share/backgrounds/wildflowers.jpg
+    install -Dm644 ${./wallpapers + "/@2x/wildflowers.jpg"} "$out/share/backgrounds/@2x/wildflowers.jpg"
+  '';
+
+  # Files' right-click additions: Copy Pathname.
+  filesExtensions = pkgs.runCommand "poppyos-files-extensions" { } ''
+    install -Dm644 ${./nautilus/copy-pathname.py} $out/share/nautilus-python/extensions/poppyos-copy-pathname.py
   '';
 
   hyprlandHeader = ''
@@ -59,18 +65,39 @@ in
     # keyring, so they're encrypted with your login password.
     (google-chrome.override { commandLineArgs = "--password-store=gnome-libsecret"; })
     nautilus # Files
+    nautilus-python # lets Files load our right-click additions (nautilus/)
+    filesExtensions
     loupe # pictures (Image Viewer)
     celluloid # videos and music
     gnome-text-editor # plain text files
     foot # terminal
     waybar # menu bar
-    # Dock. Clicking an open app also brings its window to the front:
-    # Hyprland's focus alone leaves a floating window behind the others.
+    # Dock, with our additions (dock-aurora.go). Every hook below fails the
+    # build if a Dock update moves it, instead of quietly doing nothing.
+    # - Clicking an open app also brings its window to the front: Hyprland's
+    #   focus alone leaves a floating window behind the others.
+    # - Icons stay sharp at 2x (drawn by GTK at the screen's scale, not
+    #   from a picture made at 1x).
+    # - ChatGPT / Codex open on Wayland (aurora-desktop retina).
+    # - "Close all windows" closes them in one request, and the Dock redraws
+    #   as soon as windows open or close.
     (nwg-dock-hyprland.overrideAttrs (o: {
       postPatch = (o.postPatch or "") + ''
+        cp ${./dock-aurora.go} aurora_dock.go
         substituteInPlace hypr.go --replace-fail \
           "\"dispatch hl.dsp.focus({ window = 'address:%s' })\"" \
           "\"eval hl.dispatch(hl.dsp.focus({ window = 'address:%s' })); hl.dispatch(hl.dsp.window.bring_to_top())\""
+        substituteInPlace tools.go \
+          --replace-fail $'\tpixbuf, e := createPixbuf(name, size)' \
+            $'\tif image := auroraIcon(name, size); image != nil {\n\t\treturn image, nil\n\t}\n\tpixbuf, e := createPixbuf(name, size)' \
+          --replace-fail $'\t\t\timage := gtk.NewImageFromPixbuf(pixbuf)' \
+            $'\t\t\timage := auroraIcon(*ico, imgSizeScaled)\n\t\t\tif image == nil {\n\t\t\t\timage = gtk.NewImageFromPixbuf(pixbuf)\n\t\t\t}' \
+          --replace-fail $'\t\t\t\tcmd = l\n' $'\t\t\t\tcmd = auroraExec(path, l)\n' \
+          --replace-fail $'\t\tfor _, instance := range instances {\n\t\t\tcloseWindow(instance.Address)\n\t\t}' \
+            $'\t\tauroraCloseAll(instances)'
+        substituteInPlace main.go --replace-fail \
+          $'\t\t\tif strings.Contains(s, "activewindowv2") {' \
+          $'\t\t\tif strings.Contains(s, "openwindow>>") || strings.Contains(s, "closewindow>>") {\n\t\t\t\tauroraRefreshSoon(refreshMainBox)\n\t\t\t}\n\t\t\tif strings.Contains(s, "activewindowv2") {'
       '';
     }))
     # Plain notifications, when the Control Center is off (it shows them
@@ -79,7 +106,8 @@ in
     (mako.overrideAttrs (o: { postInstall = (o.postInstall or "") + "rm -rf $out/share/dbus-1"; }))
     hyprpaper # wallpaper
     fuzzel # quick app search (⌥⌘Space) and "are you sure?" prompts
-    swaylock # lock screen
+    hyprlock # lock screen: wallpaper, your name, password (or Touch ID)
+    swaylock # plain lock screen, if hyprlock is ever missing
     swayidle # locks after inactivity and before sleep
     brightnessctl # screen brightness
     playerctl # media keys
@@ -95,7 +123,7 @@ in
     wallpapers
   ];
   # Settings → Appearance looks for wallpapers here; NixOS doesn't link it by default.
-  environment.pathsToLink = [ "/share/backgrounds" ];
+  environment.pathsToLink = [ "/share/backgrounds" "/share/nautilus-python/extensions" ];
 
   # Chrome opens links, web pages and PDFs; Files opens folders.
   xdg.mime.defaultApplications = lib.genAttrs [
@@ -144,6 +172,8 @@ in
     XCURSOR_THEME = theme.cursor.theme;
     XCURSOR_SIZE = toString theme.cursor.size;
     NIXOS_OZONE_WL = "1"; # Electron and Chrome draw natively on Wayland
+    # Where Files finds nautilus-python, which loads Copy Pathname.
+    NAUTILUS_4_EXTENSION_DIR = "${pkgs.nautilus-python}/lib/nautilus/extensions-4";
   };
 
   services.gvfs.enable = true; # Trash, USB drives and network places in Files
@@ -157,6 +187,9 @@ in
   services.pipewire.extraConfig.pipewire."92-aurora-stereo" =
     builtins.fromJSON (builtins.readFile ./aurora-stereo.json);
   security.pam.services.swaylock = { };
+  # The lock screen asks fprintd for Touch ID itself, beside the password
+  # field; a fingerprint step in its password check would make typing wait.
+  security.pam.services.hyprlock.fprintAuth = false;
 
   # A password keyring, so apps (Claude, Chrome, VS Code…) stay signed in.
   # It opens with your login password when you log in.

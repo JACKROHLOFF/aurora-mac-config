@@ -21,7 +21,7 @@ import threading
 from pathlib import Path
 
 from . import ui  # noqa: F401  (sets up GTK)
-from . import core  # noqa: E402
+from . import core, generate  # noqa: E402
 
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
@@ -917,6 +917,10 @@ class SettingsWindow(Adw.ApplicationWindow):
                     [("1 minute", 1), ("2 minutes", 2), ("5 minutes", 5), ("10 minutes", 10),
                      ("15 minutes", 15), ("30 minutes", 30), ("1 hour", 60)])
         self.switch(g, "Lock before sleep", "lock.beforeSleep")
+        who = self.group(page, description="The lock screen shows your wallpaper, this name and a password field.")
+        name = Adw.EntryRow(title="Name", text=generate.lock_name(self.s), show_apply_button=True)
+        name.connect("apply", lambda r: self.change("lock.name", r.get_text().strip() or None, "Lock screen name"))
+        who.add(name)
         now = self.group(page)
         self.action(now, "Lock Now", lambda: spawn(["aurora-desktop", "lock"]), "Or press ⌃ ⌘ Q",
                     icon="system-lock-screen-symbolic")

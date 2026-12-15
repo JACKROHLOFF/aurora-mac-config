@@ -71,22 +71,21 @@ Each phase works on its own and is committed before the next starts.
   notarized. That needs an Apple Developer account ($99 a year).
 - **The very first logo at power-on (aura Stage 1)** is written by the installer when the Mac is set up.
   On this Mac it stays the Aurora logo for under a second until a reinstall. Everything after that is the poppy.
-- **Wallpaper resolution**: the superbloom photo is 2000×1333. The screen is 3456×2234, so it will look slightly soft. A larger
-  copy of the same photo would fix that.
-- **Logo for the menu bar**: the poppy picture has gradients, which turn into a blur at 16 pixels. The menu bar needs a
-  simple one-colour outline drawn from it, which I can make as an SVG.
 
 ## Branding files
 
-`nixos/branding/` holds the logo, `nixos/wallpapers/superbloom.jpg` the wallpaper:
+`nixos/branding/` holds the logo, `nixos/wallpapers/wildflowers.jpg` the wallpaper (3456×2234, the screen's own size; `@2x/` has a 6912×4468 copy for bigger screens):
 
-- `poppy-logo.png`: the poppy, transparent, 1024×1024. Every icon, the boot logo and About come from it.
-- `poppy-glyph.svg`: the one-colour poppy for the menu bar, traced from it. The menu bar draws it in the accent colour.
-- `poppy-logo-original.webp`, `poppyos-logo-wordmark.jpg`: the originals as supplied.
+- `poppy-logo.svg`: the flat orange poppy, traced from the owner's drawing (`poppy-drawing-original.png`). Every icon and the boot logo come from it.
+- `poppy-logo.png`: the same at 1024×1024, for About.
+- `poppy-glyph.svg`: the same shape in one colour for the menu bar, which draws it in the accent colour.
+- `poppy-logo-original.webp`, `poppyos-logo-wordmark.jpg`: the earlier gradient originals as supplied.
 
 ## Progress
 
 - Phase 1 (rebrand this Mac): done in `nixos/branding.nix`.
   - Name and version: `/etc/os-release` says PoppyOS 1.0.
   - The poppy in the bootloader (Stage 2), on the boot splash and on the disk password screen.
-  - The menu-bar poppy, the About header, "About PoppyOS" in the menu, the superbloom wallpaper as the default, and "Focus Stereo" (formerly "Aurora Focus Stereo").
+  - The menu-bar poppy, the About header, "About PoppyOS" in the menu, and "Focus Stereo" (formerly "Aurora Focus Stereo").
+  - The flat poppy redrawn from the owner's drawing, and Wildflowers as the only wallpaper.
+- Phase 3 (lock screen): a first version is in: hyprlock with the wallpaper, the name and a password field (and Touch ID). Still to do: the clock, picture, and ⌃⌘Q / lid-close checks.

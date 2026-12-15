@@ -83,7 +83,7 @@ window.aurora-banners {{ background: transparent; }}
   min-height: {t['control']}px; border-radius: {t['radiusSmall']}px;
   background: alpha(@text, 0.08); box-shadow: none; color: @text;
 }}
-.notice .actions button:hover {{ background: @accent; color: @crust; }}
+.notice .actions button:hover {{ background: @accent; color: @accentText; }}
 .cc .clear {{
   min-height: {t['control'] - sp['xs']}px; padding: 0 {sp['md']}px; border-radius: 99px;
   background: @surface; box-shadow: none; color: @text; font-weight: 400;

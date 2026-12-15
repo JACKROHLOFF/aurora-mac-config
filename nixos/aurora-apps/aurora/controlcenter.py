@@ -2,6 +2,7 @@
 
     aurora-controlcenter              open or close Control Center (top-right corner)
     aurora-controlcenter --menu       open or close the  menu (under the logo)
+    aurora-controlcenter --app-menu   the menu of the app you're using (under its name)
     aurora-controlcenter --wifi       the Wi-Fi menu, under the pointer
     aurora-controlcenter --bluetooth  the Bluetooth menu
     aurora-controlcenter --sound      the Sound menu
@@ -41,7 +42,7 @@ def css(t):
   min-width: {t['control']}px; min-height: {t['control']}px; border-radius: 99px;
   background: @surfaceHigh; color: @text;
 }}
-.cc .on .bubble {{ background: @accent; color: @crust; }}
+.cc .on .bubble {{ background: @accent; color: @accentText; }}
 .cc .name {{ font-weight: 600; }}
 .cc .state {{ color: @subtext; font-size: {t['fontSize'] - 2}px; }}
 .cc .focus {{ min-height: 0; }}
@@ -52,8 +53,9 @@ def css(t):
 .cc .heading {{ font-weight: 600; margin: 0 {sp['xs']}px {sp['xs']}px; }}
 .cc .media button {{ min-width: {t['control']}px; min-height: {t['control']}px; border-radius: 99px; }}
 .menu .row label {{ font-weight: 400; }}
+.menu .app-title {{ min-height: {t['control']}px; padding: 0 {sp['sm']}px; }}
 .menu .shortcut {{ color: @overlay; }}
-.menu .row:hover .shortcut {{ color: @crust; }}
+.menu .row:hover .shortcut {{ color: @accentText; }}
 
 /* Wi-Fi, Bluetooth and Sound menus, like macOS: a title with a switch,
    then rows with a round icon that's the accent colour when in use. */
@@ -65,10 +67,10 @@ def css(t):
   min-width: {t['control'] - sp['xs']}px; min-height: {t['control'] - sp['xs']}px; border-radius: 99px;
   background: @surfaceHigh; color: @text;
 }}
-.menu .item.on .bubble {{ background: @accent; color: @crust; }}
-.menu .item:hover .bubble {{ background: alpha(@crust, 0.25); color: @crust; }}
+.menu .item.on .bubble {{ background: @accent; color: @accentText; }}
+.menu .item:hover .bubble {{ background: alpha(@accentText, 0.25); color: @accentText; }}
 .menu .item .dim {{ color: @overlay; }}
-.menu .item:hover .dim {{ color: @crust; }}
+.menu .item:hover .dim {{ color: @accentText; }}
 .menu .quiet {{ color: @overlay; padding: {sp['xs']}px {sp['sm']}px; }}
 .menu scale {{ margin: 0 {sp['xs']}px; }}
 .menu scale trough {{ background: @surfaceHigh; border-radius: 99px; min-height: 6px; }}
@@ -502,22 +504,78 @@ MENU = [
 ]
 
 
-def apple_menu(close):
-    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["menu"])
-    for item in MENU:
+def _menu_row(label, keys, on_click, check=False):
+    """A menu row: its name, a ✓ if it's the current one, and its shortcut."""
+    row = Gtk.Button(css_classes=["row"], has_frame=False)
+    inside = Gtk.Box(spacing=24)
+    inside.append(Gtk.Label(label=("✓  " if check else "") + label, xalign=0, hexpand=True,
+                            ellipsize=3, max_width_chars=32))
+    if keys:
+        inside.append(Gtk.Label(label=keys, css_classes=["shortcut"]))
+    row.set_child(inside)
+    row.connect("clicked", lambda *_: on_click())
+    return row
+
+
+def _fill_menu(box, items, close):
+    """items: (label, command, shortcut), or None for a line between groups."""
+    for item in items:
         if item is None:
             box.append(Gtk.Separator())
-            continue
-        label, cmd, keys = item
-        row = Gtk.Button(css_classes=["row"], has_frame=False)
-        inside = Gtk.Box(spacing=24)
-        inside.append(Gtk.Label(label=label, xalign=0, hexpand=True))
-        if keys:
-            inside.append(Gtk.Label(label=keys, css_classes=["shortcut"]))
-        row.set_child(inside)
-        row.connect("clicked", lambda _b, c=cmd: (close(), spawn(c)))
-        box.append(row)
+        else:
+            label, cmd, keys = item
+            box.append(_menu_row(label, keys, lambda c=cmd: (close(), spawn(c))))
+
+
+def apple_menu(close):
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["menu"])
+    _fill_menu(box, MENU, close)
     return box
+
+
+class AppMenu(Gtk.Box):
+    """The menu under the app's name in the menu bar, like macOS's app menu:
+    the app's settings, hiding, its windows (to bring one forward) and quitting."""
+
+    def __init__(self, close):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, css_classes=["menu"])
+        self.close = close
+
+    def fill(self, active):
+        while child := self.get_first_child():
+            self.remove(child)
+        cls, addr = active.get("class") or "", active["address"]
+        name = core.app_name(cls)
+        app = lambda action: ["aurora-desktop", "app", action, addr]
+        win = lambda action, a=addr: ["aurora-desktop", "window", action, a]
+        title = Gtk.Label(label=name, xalign=0, css_classes=["title", "app-title"])
+        self.append(title)
+        _fill_menu(self, [
+            ("New Window", app("new-window"), "⌘ N"),
+            ("Settings…", app("settings"), "⌘ ,"),
+            None,
+            (f"Hide {name}", app("hide"), "⌘ H"),
+            ("Hide Others", app("hide-others"), "⌥ ⌘ H"),
+            ("Show All", app("show-all"), ""),
+            None,
+            ("Minimize", win("minimize"), "⌘ M"),
+            ("Zoom", win("zoom"), "⌃ ⌘ F"),
+            ("Close Window", win("close"), "⌘ W"),
+        ], self.close)
+        # Its windows, the current one ticked: click one to bring it forward.
+        windows = [c for c in core.hyprctl_json("clients") or []
+                   if c.get("class") == cls and c.get("mapped", True)]
+        if len(windows) > 1:
+            self.append(Gtk.Separator())
+            for c in sorted(windows, key=lambda c: c.get("focusHistoryID", 0)):
+                self.append(_menu_row(c.get("title") or name, "",
+                                      lambda a=c["address"]: (self.close(), spawn(win("focus", a))),
+                                      check=c["address"] == addr))
+        self.append(Gtk.Separator())
+        _fill_menu(self, [
+            (f"Quit {name}", app("quit"), "⌘ Q"),
+            (f"Force Quit {name}", app("force-quit"), "⌥ ⌘ Esc"),
+        ], self.close)
 
 
 
@@ -535,8 +593,8 @@ class ControlCenterApp(Adw.Application):
 
     def do_startup(self):
         Adw.Application.do_startup(self)
-        ui.start_app()
-        ui.install_css(css(core.theme()))
+        ui.start_app("panels")
+        ui.install_css(css(core.on(core.theme(), "panels")))
         self.hold()  # stay running so the next open is instant
         t = core.theme()
         # Notifications are ours while Control Center is on; otherwise mako
@@ -546,6 +604,8 @@ class ControlCenterApp(Adw.Application):
         self.cc = ControlCenter(close=lambda: self.popups["cc"].dismiss(), center=self.center)
         self.popups["cc"] = popup.Popup(self, self.cc, width=t["panelWidth"])
         self.popups["--menu"] = popup.Popup(self, apple_menu(close=lambda: self.popups["--menu"].dismiss()), width=240)
+        self.app_menu = AppMenu(close=lambda: self.popups["--app-menu"].dismiss())
+        self.popups["--app-menu"] = popup.Popup(self, self.app_menu, width=t["panelWidth"] * 3 // 4)
         self.menus = {}
         for flag, kind in MENUS.items():
             menu = kind(close=lambda f=flag: self.popups[f].dismiss())
@@ -578,6 +638,15 @@ class ControlCenterApp(Adw.Application):
             return 0
         if "--menu" in args:
             self._open("--menu", popup.bar_logo(), "top-left")
+        elif "--app-menu" in args:
+            # Read the app before the menu takes the keyboard. No app in
+            # front (an empty desktop): nothing to show.
+            active = core.hyprctl_json("activewindow") or {}
+            if not active.get("address") and not self.popups["--app-menu"].get_visible():
+                return 0
+            if active.get("address"):
+                self.app_menu.fill(active)
+            self._open("--app-menu", popup.bar_pointer(), "top-left")
         elif any(a in MENUS for a in args):
             self._open(next(a for a in args if a in MENUS), popup.bar_pointer(), "top-center")
         else:

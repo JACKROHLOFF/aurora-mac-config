@@ -67,14 +67,15 @@
     "lock": {
       "enabled": true,
       "afterMinutes": 5,
-      "beforeSleep": true
+      "beforeSleep": true,
+      "name": null
     },
     "battery": {
       "chargeLimitPercent": null
     },
     "appearance": {
       "accent": "7aa2f7",
-      "wallpaper": "superbloom",
+      "wallpaper": "wildflowers",
       "blur": true,
       "shadows": true,
       "roundedCorners": true,

@@ -45,8 +45,15 @@ python3Packages.buildPythonApplication {
     install -Dm644 -t $out/share/applications data/*.desktop
   '';
 
-  # The apps need a running desktop to test; the build checks they import.
-  pythonImportsCheck = [ "aurora.core" "aurora.generate" "aurora.desktop" ];
+  # The apps need a running desktop to test; the build checks they import,
+  # and runs the checks in tests/ that need no desktop.
+  pythonImportsCheck = [ "aurora.core" "aurora.generate" "aurora.desktop" "aurora.retina" ];
+  checkPhase = ''
+    runHook preCheck
+    PYTHONPATH=$out/${python3Packages.python.sitePackages}''${PYTHONPATH:+:$PYTHONPATH} \
+      ${python3Packages.python.interpreter} tests/check_retina.py
+    runHook postCheck
+  '';
 
   meta.mainProgram = "aurora-desktop";
 }

@@ -5,11 +5,15 @@
     aurora-desktop set KEY VALUE    change a setting and apply it, e.g. set dock.enabled false
     aurora-desktop get [KEY]        show a setting (or all of them)
     aurora-desktop display-report   what the built-in screen is doing (mode, adaptive refresh, HDR)
+    aurora-desktop display-check    each screen's scale, and which apps are drawn sharp (Wayland)
+    aurora-desktop retina [ID]      open ChatGPT / Codex on Wayland, so it's sharp
     aurora-desktop generate         only rewrite the config files
     aurora-desktop start|stop PART  start or stop one part
     aurora-desktop panel            open or close the Control Center
-    aurora-desktop window close|minimize|zoom|float [ADDRESS]
+    aurora-desktop window close|minimize|zoom|float|focus [ADDRESS]
                                     the red, yellow and green window buttons
+    aurora-desktop app new-window|settings|hide|hide-others|show-all|quit|force-quit [ADDRESS]
+                                    the app menu under the app's name in the menu bar
     aurora-desktop status wifi|bluetooth|dnd|notifications
     aurora-desktop switch wifi|bluetooth|dnd [on|off]
     aurora-desktop lock             lock the screen
@@ -25,6 +29,7 @@ import signal
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 from . import core, generate
 
@@ -59,7 +64,7 @@ def _command(part, s):
         lk = s["lock"]
         if not lk["enabled"]:
             return None
-        lock = f"swaylock -f -c {core.theme(s)['colors']['base']}"
+        lock = "aurora-desktop lock"
         cmd = ["swayidle", "-w", "timeout", str(int(lk["afterMinutes"]) * 60), lock]
         if lk["beforeSleep"]:
             cmd += ["before-sleep", lock]
@@ -131,6 +136,23 @@ def session():
     for part in PARTS:
         stop(part)
         start(part, s)
+
+
+def lock():
+    """Lock the screen, and return once it's locked: before sleep, swayidle
+    waits for this, so the Mac never sleeps unlocked."""
+    if subprocess.run(["pidof", "hyprlock"], stdout=subprocess.DEVNULL).returncode == 0:
+        return  # already locked
+    s = core.load()
+    generate.lock_screen(s, core.theme(s))  # always the current wallpaper and name
+    log = open(core.STATE / "lock.log", "w")
+    try:
+        subprocess.Popen(["hyprlock", "--config", str(core.STATE / "hyprlock.conf")], stdout=log, stderr=log,
+                         stdin=subprocess.DEVNULL, start_new_session=True)
+    except OSError:
+        # Without hyprlock (outside PoppyOS), the plain lock screen.
+        os.execvp("swaylock", ["swaylock", "-f", "-c", core.theme(s)["colors"]["base"]])
+    time.sleep(0.6)
 
 
 def _parse(value):
@@ -324,6 +346,12 @@ def window(action, address=None):
             if m.get("specialWorkspace", {}).get("name") == "special:minimized":
                 _dispatch("hl.dsp.workspace.toggle_special('minimized')")
         _dispatch(f"hl.dsp.focus({{ window = '{a}' }})")
+    elif action == "focus":
+        # Bring a window forward (from the app menu's window list), even one
+        # hidden in the Dock.
+        if (w.get("workspace") or {}).get("name") == "special:minimized":
+            window("restore", w["address"])
+        _dispatch(f"hl.dsp.focus({{ window = '{a}' }})", "hl.dsp.window.bring_to_top()")
     elif action == "float":
         if overlapping and not w["floating"] and not w.get("fullscreen"):
             _place(a, _usual(w))
@@ -337,7 +365,93 @@ def window(action, address=None):
         ZOOMED.parent.mkdir(parents=True, exist_ok=True)
         ZOOMED.write_text(json.dumps({k: v for k, v in zoomed.items() if k in live}))
     else:
-        raise SystemExit("Usage: aurora-desktop window close|minimize|zoom|float [ADDRESS]")
+        raise SystemExit("Usage: aurora-desktop window close|minimize|zoom|float|focus [ADDRESS]")
+
+
+# --- the app menu ----------------------------------------------------------------
+#
+# The menu under the app's name in the menu bar (aurora-controlcenter
+# --app-menu) does what macOS's app menu does, through these:
+#   new-window   ⌘N in the app (a terminal opens a new one itself)
+#   settings     the app's own settings (⌘, in most apps)
+#   hide         sends all its windows to the Dock, like ⌘H
+#   hide-others  hides every other app's windows on this desktop, like ⌥⌘H
+#   show-all     brings every hidden window back to this desktop
+#   quit         closes all its windows at once, like ⌘Q
+#   force-quit   stops it straight away, for an app that stopped answering
+
+# Apps whose settings open some other way than ⌘, (Ctrl + comma).
+APP_SETTINGS = {
+    "google-chrome": ["google-chrome-stable", "chrome://settings"],
+    "foot": ["gnome-text-editor", str(core.HOME / ".config" / "foot" / "foot.ini")],
+}
+NEW_WINDOW = {
+    "foot": ["foot"],
+    "google-chrome": ["google-chrome-stable", "--new-window"],
+    "org.gnome.Nautilus": ["nautilus", "--new-window"],
+}
+
+
+def _visible(c):
+    return c.get("mapped", True) and not (c.get("workspace") or {}).get("name", "").startswith("special:")
+
+
+def _send(a, mods, key):
+    """Press a shortcut in one window: bring it forward first, then send it."""
+    _dispatch(f"hl.dsp.focus({{ window = '{a}' }})",
+              f"hl.dsp.send_shortcut({{ mods = '{mods}', key = '{key}', window = '{a}' }})")
+
+
+def app(action, address=None):
+    w = _window(address)
+    if not w:
+        return
+    cls, a = w.get("class") or "", f"address:{w['address']}"
+    clients = core.hyprctl_json("clients") or []
+    mine = [c for c in clients if c.get("class") == cls and c.get("mapped", True)]
+    hide = lambda c: f"hl.dsp.window.move({{ workspace = 'special:minimized', window = 'address:{c['address']}', follow = false }})"
+    if action in ("new-window", "settings"):
+        time.sleep(0.15)  # let the menu close, so the shortcut reaches the app
+    if action == "new-window":
+        if cls in NEW_WINDOW:
+            core.spawn(NEW_WINDOW[cls])
+        else:
+            _send(a, "CTRL", "n")
+    elif action == "settings":
+        if cls in APP_SETTINGS:
+            path = Path(APP_SETTINGS[cls][-1])
+            if path.is_absolute() and not path.exists():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("# foot (Terminal) settings: https://codeberg.org/dnkl/foot\n")
+            core.spawn(APP_SETTINGS[cls])
+        elif re.match(core.OWN_TITLE_BAR, cls):
+            core.spawn(["aurora-settings"])
+        else:
+            _send(a, "CTRL", "comma")
+    elif action == "hide":
+        if mine:
+            _dispatch(*(hide(c) for c in mine if _visible(c)))
+    elif action == "hide-others":
+        ws = (w.get("workspace") or {}).get("id")
+        others = [c for c in clients if c.get("class") != cls and _visible(c) and c["workspace"]["id"] == ws]
+        if others:
+            _dispatch(*(hide(c) for c in others))
+    elif action == "show-all":
+        here = (core.hyprctl_json("activeworkspace") or {}).get("id", 1)
+        hidden = [c for c in clients if (c.get("workspace") or {}).get("name") == "special:minimized"]
+        if hidden:
+            _dispatch(*(f"hl.dsp.window.move({{ workspace = {here}, window = 'address:{c['address']}', follow = false }})"
+                        for c in hidden))
+    elif action == "quit":
+        _dispatch(*(f"hl.dsp.window.close({{ window = 'address:{c['address']}' }})" for c in mine))
+    elif action == "force-quit":
+        for pid in {c.get("pid") for c in mine if c.get("pid", 0) > 0}:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass
+    else:
+        raise SystemExit("Usage: aurora-desktop app new-window|settings|hide|hide-others|show-all|quit|force-quit [ADDRESS]")
 
 
 def _switch(what, on):
@@ -366,6 +480,12 @@ def main(argv=None):
 
     if cmd == "display-report":
         print(core.display_report(core.hyprctl_json("monitors all")))
+    elif cmd == "display-check":
+        from . import retina
+        retina.report()
+    elif cmd == "retina":
+        from . import retina
+        retina.launch(args)
     elif cmd == "generate":
         generate.generate(args or None)
     elif cmd == "session":
@@ -408,6 +528,8 @@ def main(argv=None):
             subprocess.Popen(["aurora-settings"], start_new_session=True)
     elif cmd == "window":
         window(args[0] if args else "", args[1] if len(args) > 1 else None)
+    elif cmd == "app":
+        app(args[0] if args else "", args[1] if len(args) > 1 else None)
     elif cmd == "status":
         if args[:1] == ["notifications"]:
             print(_bell())
@@ -420,7 +542,7 @@ def main(argv=None):
     elif cmd == "settings":
         subprocess.Popen(["aurora-settings", *args], start_new_session=True)
     elif cmd == "lock":
-        os.execvp("swaylock", ["swaylock", "-f", "-c", core.theme()["colors"]["base"]])
+        lock()
     elif cmd == "power":
         power(args[0] if args else "")
     else:

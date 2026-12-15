@@ -5,7 +5,10 @@ so they look like one system. Nothing here starts or stops anything; see
 desktop.py for that.
 """
 
+import html
 import json
+import os
+import re
 import shutil
 import subprocess
 
@@ -47,14 +50,13 @@ GNOME_ACCENTS = {
     "pink": (0xd5, 0x61, 0x99), "purple": (0x91, 0x41, 0xac), "slate": (0x6f, 0x83, 0x96),
 }
 
-APP_NAMES = {
-    "^google-chrome$": "Chrome",
-    "^org\\.gnome\\.Nautilus$": "Files",
-    "^foot$": "Terminal",
-    "^firefox$": "Firefox",
-    "^dev\\.aurora\\.Settings$": "Settings",
-    "^dev\\.aurora\\.Launchpad$": "App Library",
-}
+def _bar_names():
+    """The menu bar's names for apps: ours first, then each app's own name."""
+    rules = dict(core.APP_NAMES)
+    for cls, name in core.app_names().items():
+        for key in {cls, cls[:1].upper() + cls[1:]}:  # some apps capitalise their class
+            rules.setdefault(f"^{re.escape(key)}$", name)
+    return rules
 
 
 def _write(path, text):
@@ -196,7 +198,9 @@ def bar(s, t):
             "tooltip": False,
             "on-click": "aurora-controlcenter --menu",
         },
-        "hyprland/window": {"format": "{class}", "rewrite": APP_NAMES, "max-length": 24, "tooltip": False},
+        # The app's name, bold, as on macOS. Clicking it opens the app's menu.
+        "hyprland/window": {"format": "{class}", "rewrite": _bar_names(), "max-length": 24, "tooltip": False,
+                            "on-click": "aurora-controlcenter --app-menu"},
         "hyprland/workspaces": {"format": "{icon}", "format-icons": {"default": "●", "active": "●"}},
         "tray": {"icon-size": 16, "spacing": sp["sm"]},
         "network": {
@@ -244,7 +248,10 @@ def bar(s, t):
     }
 
     pill_margin = (t["barHeight"] - t["control"]) // 2
-    css = core.gtk_colors(t) + f"""
+    # Text, dots and hover greys follow the bar's colour, so a light menu bar
+    # gets dark text. Tray menus sit on the panels' colour instead.
+    on_bar = core.on(t, "menuBar")
+    css = core.gtk_colors(on_bar) + f"""
 * {{
   font-family: "{t['font']}", "{t['iconFont']}", sans-serif;
   font-size: {t['fontSize']}px;
@@ -269,7 +276,7 @@ window#waybar {{ background: @menuBar; color: @text; }}
 }}
 #custom-clock {{ padding: 0 {sp['md'] - 2}px; }}
 
-#custom-logo:hover, #network:hover, #bluetooth:hover, #wireplumber:hover, #battery:hover,
+#custom-logo:hover, #window:hover, #network:hover, #bluetooth:hover, #wireplumber:hover, #battery:hover,
 #custom-notifications:hover, #custom-controlcenter:hover, #custom-clock:hover {{
   background: @surface;
 }}
@@ -282,7 +289,7 @@ window#waybar {{ background: @menuBar; color: @text; }}
   background-position: center;
   min-width: {sp['lg']}px;
 }}
-""" if glyph.exists() else "") + f"""#window {{ font-weight: 700; padding: 0 {sp['xs']}px; }}
+""" if glyph.exists() else "") + f"""#window {{ font-weight: 700; padding: 0 {sp['sm']}px; }}
 window#waybar.empty #window {{ padding: 0; margin: 0; }}
 
 #network, #bluetooth, #wireplumber, #custom-notifications, #custom-controlcenter {{ font-size: 15px; }}
@@ -312,10 +319,11 @@ menu {{
   border-radius: {t['radius']}px;
   padding: {sp['xs']}px;
 }}
-menu menuitem {{ min-height: {t['control']}px; padding: 0 {sp['md']}px; border-radius: {t['radius'] - sp['xs']}px; color: @text; }}
-menu menuitem:hover {{ background: @accent; color: @crust; }}
+menu menuitem {{ min-height: {t['control']}px; padding: 0 {sp['md']}px; border-radius: {t['radius'] - sp['xs']}px; color: @panelsText; }}
+menu menuitem:hover {{ background: @accent; color: @accentText; }}
 menu separator {{ background: @surface; min-height: 1px; margin: {sp['xs']}px {sp['sm']}px; }}
 tooltip {{ background: @panels; border: 1px solid @surface; border-radius: {t['radiusSmall']}px; }}
+tooltip label {{ color: @panelsText; }}
 """
 
     d = core.STATE / "waybar"
@@ -349,7 +357,7 @@ def dock(s, t):
     sp = t["space"]
     d = s["dock"]
     outer = t["radius"] + sp["sm"]  # nested corners: icon radius + padding
-    css = core.gtk_colors(t) + f"""
+    css = core.gtk_colors(core.on(t, "dock")) + f"""
 window {{
   background: alpha(@dock, 0.82);
   border: 1px solid alpha(@surfaceHigh, 0.6);
@@ -425,7 +433,7 @@ def dock_args(s, t=None):
 # plain fallback for when the Control Center is turned off.
 
 def notifications(s, t):
-    c = t["colors"]
+    c = core.on(t, "panels")["colors"]
     sp = t["space"]
     edge = t["edge"]
     width = t["panelWidth"]
@@ -458,17 +466,148 @@ invisible=1
 
 # --- Wallpaper, app search -----------------------------------------------------
 
+def _image_width(path):
+    """A PNG's or JPEG's width in pixels, read from its header (0 if unknown)."""
+    try:
+        with open(path, "rb") as f:
+            data = f.read(65536)
+    except OSError:
+        return 0
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return int.from_bytes(data[16:20], "big")
+    i = 2
+    while data[:2] == b"\xff\xd8" and i + 9 < len(data):
+        if data[i] != 0xFF:
+            return 0
+        marker, length = data[i + 1], int.from_bytes(data[i + 2:i + 4], "big")
+        if marker in (0xC0, 0xC1, 0xC2):  # start of frame: height, then width
+            return int.from_bytes(data[i + 7:i + 9], "big")
+        i += 2 + length
+    return 0
+
+
 def wallpaper(s, t):
     path = core.wallpaper_path(s)
     text = "splash = false\nipc = true\n"
     if path:
+        # A system wallpaper can come in a bigger @2x copy beside it. Screens
+        # with more pixels than the picture get that copy, so they stay sharp;
+        # the built-in screen gets the one made for it.
+        sharp = path.parent / "@2x" / path.name
+        if sharp.is_file():
+            width = _image_width(path)
+            for m in core.hyprctl_json("monitors") or []:
+                if width and m.get("width", 0) > width:
+                    text += f"\nwallpaper {{\n    monitor = {m['name']}\n    path = {sharp}\n    fit_mode = cover\n}}\n"
         text += f"\nwallpaper {{\n    monitor =\n    path = {path}\n    fit_mode = cover\n}}\n"
     _write(core.STATE / "hyprpaper.conf", text)
 
 
+def lock_name(s):
+    """The name on the lock screen: Settings → Lock Screen, else the account's
+    full name, else the login name."""
+    import pwd
+    own = (s["lock"].get("name") or "").strip()
+    if own:
+        return own
+    try:
+        entry = pwd.getpwuid(os.getuid())
+    except KeyError:
+        return os.environ.get("USER", "")
+    return entry.pw_gecos.split(",")[0].strip() or entry.pw_name
+
+
+def lock_screen(s, t):
+    """The lock screen (hyprlock): the wallpaper, your name and a password
+    field, nothing else. hyprlock measures in screen pixels, so sizes are
+    multiplied by the built-in screen's scale."""
+    k = float(s["display"]["scale"] or 1)
+    px = lambda n: round(n * k)
+    sp = t["space"]
+    path = core.wallpaper_path(s)
+    # Text is markup, and "#" starts a comment in hyprlock's config.
+    name = html.escape(lock_name(s)).replace("#", "##")
+    motion = "true" if s["motion"]["enabled"] else "false"
+    background = f"path = {path}" if path else f"color = rgb({t['colors']['base']})"
+    _write(core.STATE / "hyprlock.conf", f"""# Written by aurora-desktop. Edit settings.json instead.
+general {{
+    hide_cursor = true
+    ignore_empty_input = true
+}}
+
+# Your password, or Touch ID once a finger is added in Settings.
+auth {{
+    pam {{
+        enabled = true
+    }}
+    fingerprint {{
+        enabled = true
+        ready_message =
+        present_message =
+    }}
+}}
+
+animations {{
+    enabled = {motion}
+    bezier = out, 0.22, 1, 0.36, 1
+    animation = fadeIn, 1, 3, out
+    animation = fadeOut, 1, 3, out
+    animation = inputFieldDots, 1, 2, out
+    animation = inputFieldColors, 1, 3, out
+}}
+
+# The wallpaper, softened a little so the name reads on any picture.
+background {{
+    monitor =
+    {background}
+    blur_passes = 2
+    blur_size = {px(4)}
+    brightness = 0.82
+    vibrancy = 0.12
+}}
+
+label {{
+    monitor =
+    text = <span weight="600">{name}</span>
+    color = rgba(ffffffff)
+    font_family = {t['font']}
+    font_size = {px(t['fontSize'] + 4)}
+    shadow_passes = 2
+    shadow_size = {px(3)}
+    shadow_color = rgba(00000059)
+    position = 0, {px(sp['xl'] * 4 + t['control'] + sp['md'])}
+    halign = center
+    valign = bottom
+}}
+
+input-field {{
+    monitor =
+    size = {px(t['panelWidth'] * 3 // 4)}, {px(t['control'] + sp['sm'])}
+    rounding = -1
+    outline_thickness = 0
+    inner_color = rgba(ffffff38)
+    font_color = rgba(ffffffff)
+    check_color = rgba(ffffff59)
+    fail_color = rgba({t['colors']['close']}99)
+    capslock_color = rgba(ffffff59)
+    font_family = {t['font']}
+    placeholder_text = Enter Password
+    fail_text = Wrong password
+    fade_on_empty = false
+    dots_size = 0.22
+    dots_spacing = 0.4
+    dots_center = true
+    shadow_passes = 0
+    position = 0, {px(sp['xl'] * 4)}
+    halign = center
+    valign = bottom
+}}
+""")
+
+
 def fuzzel(s, t):
     """⌥⌘Space search and "are you sure?" prompts, in the popup style."""
-    c = t["colors"]
+    c = core.on(t, "panels")["colors"]
     sp = t["space"]
     _write(core.STATE / "fuzzel.ini", f"""[main]
 font={t['font']}:size=10
@@ -548,7 +687,7 @@ GENERATORS = {
     "dock": [dock],
     "notifications": [notifications],
     "wallpaper": [wallpaper],
-    "idle": [],
+    "idle": [lock_screen],
     "gtk": [gtk_accent],
 }
 

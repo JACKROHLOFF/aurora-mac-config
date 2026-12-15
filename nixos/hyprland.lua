@@ -158,6 +158,9 @@ hl.config({
         disable_hyprland_logo   = true,
         background_color        = theme.base,
         focus_on_activate       = true, -- an app asking for attention comes forward
+        -- If the lock screen ever stops, `aurora-desktop lock` can lock again
+        -- instead of leaving a red "lock screen crashed" screen.
+        allow_session_lock_restore = true,
         -- Adaptive refresh, again: Hyprland only applies a screen's own vrr
         -- (above) when this changes, so it follows the built-in screen's
         -- choice. External screens keep their own vrr = 0.
@@ -237,7 +240,8 @@ hl.config({
             enabled               = S.windows.titleBars,
             bar_height            = theme.control,
             bar_color             = theme.titleBar,
-            ["col.text"]          = theme.text,
+            -- Dark text on a light title bar, light on a dark one.
+            ["col.text"]          = theme.titleBarText,
             bar_text_font         = theme.font,
             bar_text_size         = 11,
             bar_text_weight       = "medium",
@@ -498,10 +502,11 @@ hl.bind(mod .. " + ALT + SHIFT + q", hl.dsp.exit())
 hl.bind("code:225", hl.dsp.exec_cmd(launchpad))
 hl.bind("code:599", hl.dsp.exec_cmd("aurora-desktop switch dnd"))
 
--- Screenshots, as on macOS: ⇧⌘3 the screen, ⇧⌘4 an area you drag, saved on
--- the Desktop. Add ⌃ to copy to the clipboard instead.
-local shot = 'mkdir -p "$HOME/Desktop" && f="$HOME/Desktop/Screenshot $(date "+%Y-%m-%d at %H.%M.%S").png" && '
-local saved = ' "$f" && notify-send -i "$f" "Screenshot" "Saved to the Desktop"'
+-- Screenshots, as on macOS: ⇧⌘3 the screen, ⇧⌘4 an area you drag. Each is
+-- saved in Downloads and copied, so it's ready to paste too. Add ⌃ to only
+-- copy it.
+local shot = 'mkdir -p "$HOME/Downloads" && f="$HOME/Downloads/Screenshot $(date "+%Y-%m-%d at %H.%M.%S").png" && '
+local saved = ' "$f" && wl-copy --type image/png < "$f" && notify-send -i "$f" "Screenshot" "Saved to Downloads and copied"'
 hl.bind(mod .. " + SHIFT + 3", hl.dsp.exec_cmd(shot .. "grim" .. saved))
 hl.bind(mod .. " + SHIFT + 4", hl.dsp.exec_cmd(shot .. 'g="$(slurp)" && grim -g "$g"' .. saved))
 hl.bind(mod .. " + CTRL + SHIFT + 3", hl.dsp.exec_cmd('grim - | wl-copy'))
@@ -653,12 +658,23 @@ hl.window_rule({
     center = true,
 })
 
--- See-through surfaces blur what's behind them.
+-- See-through surfaces blur what's behind them: the Dock, notifications and
+-- popups, as on macOS. Only the surface itself, never its soft shadow (at
+-- most 35% opaque), so nothing gets a blurred box around it.
 hl.layer_rule({
     name  = "blur-panels",
     match = { namespace = "^(aurora-notification|nwg-dock|aurora-popup)$" },
     blur  = true,
-    ignore_alpha = 0.3,
+    ignore_alpha = 0.5,
+})
+
+-- Windows aren't blurred. An app's menu or tooltip that draws its own
+-- shadow is a see-through window, and blurring it blurred the whole
+-- rectangle, shadow included: a smeared box around a small menu.
+hl.window_rule({
+    name    = "no-window-blur",
+    match   = { class = ".*" },
+    no_blur = true,
 })
 
 -- Aurora's popups (App Library, Control Center, the menu-bar menus) and

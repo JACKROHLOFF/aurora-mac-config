@@ -8,7 +8,7 @@ in the background so it opens instantly the next time.
 import sys
 
 from . import ui  # noqa: F401  (must come before Gtk: it sets up layer-shell)
-from . import core, popup  # noqa: E402
+from . import core, popup, retina  # noqa: E402
 
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
@@ -175,7 +175,7 @@ class Library(Gtk.Box):
     def _launch(self, app):
         ctx = Gdk.Display.get_default().get_app_launch_context()
         try:
-            app.launch([], ctx)
+            retina.native_entry(app).launch([], ctx)
         except GLib.Error as e:
             print(f"app library: couldn't open {app.get_display_name()}: {e.message}", file=sys.stderr)
         self.on_done()
@@ -200,8 +200,8 @@ class LibraryApp(Adw.Application):
 
     def do_startup(self):
         Adw.Application.do_startup(self)
-        ui.start_app()
-        ui.install_css(css(core.theme()))
+        ui.start_app("panels")
+        ui.install_css(css(core.on(core.theme(), "panels")))
         self.hold()  # stay running so the next open is instant
 
     def do_activate(self):

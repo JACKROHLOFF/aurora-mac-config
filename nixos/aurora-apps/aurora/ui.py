@@ -49,7 +49,7 @@ def base_css(t):
 :root {{
   --accent-bg-color: #{c['accent']};
   --accent-color: #{c['accent']};
-  --accent-fg-color: #{c['crust']};
+  --accent-fg-color: #{c['accentText']};
   --window-radius: {r}px;
 }}
 window, popover, label, entry, button {{ font-family: "{t['font']}", sans-serif; }}
@@ -82,7 +82,7 @@ window.aurora-popup {{ background: transparent; }}
   min-height: {t['control']}px; padding: 0 {sp['sm']}px; border-radius: {inner - sp['xs']}px;
   background: none; box-shadow: none; color: @text;
 }}
-.popup-card .row:hover {{ background: @accent; color: @crust; }}
+.popup-card .row:hover {{ background: @accent; color: @accentText; }}
 .popup-card separator {{ background: @surface; min-height: 1px; margin: {sp['xs']}px {sp['sm']}px; }}
 .popup-card .title {{ font-weight: 700; }}
 .popup-card .dim {{ color: @subtext; }}
@@ -118,8 +118,24 @@ def header_bar(**props):
     return bar
 
 
-def start_app():
-    """Call from do_startup: dark style plus the shared stylesheet."""
+def start_app(surface=None):
+    """Call from do_startup: dark style plus the shared stylesheet.
+
+    surface: the colour the app's content sits on ("panels" for the popups),
+    so its text is readable even when the owner picks a light colour.
+    """
     Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_DARK)
-    Gtk.Settings.get_default().set_property("gtk-decoration-layout", "close,minimize,maximize:")
-    install_css(base_css(core.theme()))
+    settings = Gtk.Settings.get_default()
+    settings.set_property("gtk-decoration-layout", "close,minimize,maximize:")
+    # Text drawn like macOS and like the rest of the desktop (fontconfig in
+    # desktop.nix): smooth, unhinted, no coloured fringes. GTK 4.16+ only;
+    # each screen keeps its own scale.
+    if settings.find_property("gtk-font-rendering") and hasattr(Gtk, "FontRendering"):
+        settings.set_property("gtk-font-rendering", Gtk.FontRendering.MANUAL)
+        settings.set_property("gtk-hint-font-metrics", False)
+        settings.set_property("gtk-xft-antialias", 1)
+        settings.set_property("gtk-xft-hinting", 0)
+        settings.set_property("gtk-xft-hintstyle", "hintnone")
+        settings.set_property("gtk-xft-rgba", "none")
+    t = core.theme()
+    install_css(base_css(core.on(t, surface) if surface else t))

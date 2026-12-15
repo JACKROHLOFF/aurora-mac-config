@@ -39,6 +39,45 @@ IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 # button.
 OWN_TITLE_BAR = r"^dev\.aurora\..*$"
 
+# Apps' names in the menu bar where their own entry's name isn't the one
+# you'd expect (window class pattern -> name).
+APP_NAMES = {
+    "^google-chrome$": "Chrome",
+    "^org\\.gnome\\.Nautilus$": "Files",
+    "^foot$": "Terminal",
+    "^firefox$": "Firefox",
+    "^dev\\.aurora\\.Settings$": "Settings",
+    "^dev\\.aurora\\.Launchpad$": "App Library",
+}
+
+
+def app_names():
+    """{window class: app name} for every installed app, from its desktop entry."""
+    try:
+        from gi.repository import Gio
+    except ImportError:
+        return {}
+    names = {}
+    for a in Gio.AppInfo.get_all():
+        if not isinstance(a, Gio.DesktopAppInfo) or not a.get_name():
+            continue
+        ident = (a.get_id() or "").removesuffix(".desktop")
+        for key in (a.get_startup_wm_class(), ident):
+            if key:
+                names.setdefault(key, a.get_name())
+    return names
+
+
+def app_name(cls, names=None):
+    """The name to show for a window's app, as macOS shows it in the menu bar."""
+    cls = cls or ""
+    for pattern, name in APP_NAMES.items():
+        if re.match(pattern, cls):
+            return name
+    names = app_names() if names is None else names
+    lower = {k.lower(): v for k, v in names.items()}
+    return names.get(cls) or lower.get(cls.lower()) or cls[:1].upper() + cls[1:]
+
 
 def defaults():
     with open(DEFAULTS_PATH) as f:
@@ -116,6 +155,10 @@ def theme(settings=None):
     c["menuBar"] = pick("menuBar", c["base"])
     c["dock"] = pick("dock", c["base"])
     c["panels"] = pick("panels", c["base"])
+    # Text on each colour the owner can pick: dark on light colours, light on
+    # dark ones, whichever reads better (titleBarText, menuBarText...).
+    for key in ("titleBar", "menuBar", "dock", "panels", "accent"):
+        c[key + "Text"] = ink(c[key], c["text"], c["crust"])
     t["outline"] = {
         "width": max(1, min(3, int(own.get("outlineWidth") or 1))),
         "gradient": c["outlineEnd"] != c["outline"],
@@ -124,6 +167,47 @@ def theme(settings=None):
     if not settings["appearance"]["roundedCorners"]:
         t["radius"] = 0
         t["radiusSmall"] = 4
+    return t
+
+
+def _luminance(hexv):
+    """How bright a colour looks (WCAG relative luminance, 0 to 1)."""
+    def lin(v):
+        v /= 255
+        return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+    r, g, b = (int(hexv[i:i + 2], 16) for i in (0, 2, 4))
+    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+
+
+def contrast(a, b):
+    """WCAG contrast ratio between two colours: 1 (none) to 21 (black on white)."""
+    hi, lo = sorted((_luminance(a), _luminance(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def ink(background, light, dark):
+    """The light or the dark text colour, whichever reads better on background."""
+    return light if contrast(background, light) >= contrast(background, dark) else dark
+
+
+def _mix(a, b, k):
+    """Colour a moved k of the way towards colour b."""
+    return "".join(f"{round(int(a[i:i + 2], 16) * (1 - k) + int(b[i:i + 2], 16) * k):02x}" for i in (0, 2, 4))
+
+
+def on(t, surface):
+    """The theme for things drawn on one of the theme's colours (\"menuBar\",
+    \"dock\", \"panels\"...). On a light colour, text, dim text and the greys
+    behind buttons turn dark, so everything on it stays readable. On a dark
+    colour nothing changes."""
+    c = t["colors"]
+    bg = c[surface]
+    if ink(bg, c["text"], c["crust"]) == c["text"]:
+        return t
+    t = copy.deepcopy(t)
+    c = t["colors"]
+    c.update(text=c["crust"], subtext=_mix(bg, c["crust"], 0.7), overlay=_mix(bg, c["crust"], 0.5),
+             surface=_mix(bg, c["crust"], 0.1), surfaceHigh=_mix(bg, c["crust"], 0.2))
     return t
 
 
