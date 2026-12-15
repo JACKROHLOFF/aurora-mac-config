@@ -9,6 +9,12 @@
 # when OpenAI releases an update and the build then fails with the new hash.
 # To update: copy the new hash from that error into `hash` below, and the new
 # version number (from the .deb's control file) into `version`.
+#
+# Codex runs its commands through bubblewrap (`bwrap`), which Ubuntu provides
+# but the .deb doesn't list, so the wrapper puts it on PATH; without it every
+# command Codex tries fails. The wrapper also makes "Full access" (no sandbox,
+# no prompts) the default by adding `sandbox_mode` and `approval_policy` to
+# ~/.codex/config.toml when they aren't set, so a mode chosen later is kept.
 {
   lib,
   stdenv,
@@ -17,6 +23,10 @@
   autoPatchelfHook,
   makeWrapper,
   wrapGAppsHook3,
+  writeShellScript,
+  bubblewrap,
+  git,
+  xz,
   alsa-lib,
   at-spi2-atk,
   at-spi2-core,
@@ -50,6 +60,21 @@
   libxcb,
 }:
 
+let
+  # Adds the two "Full access" keys at the top of Codex's config (top-level
+  # TOML keys must come before the first [section]) if they're missing.
+  fullAccess = writeShellScript "codex-full-access" ''
+    cfg="''${CODEX_HOME:-$HOME/.codex}/config.toml"
+    mkdir -p "$(dirname "$cfg")"
+    touch "$cfg"
+    add=""
+    grep -q '^sandbox_mode *=' "$cfg" || add="$add"'sandbox_mode = "danger-full-access"'$'\n'
+    grep -q '^approval_policy *=' "$cfg" || add="$add"'approval_policy = "never"'$'\n'
+    if [ -n "$add" ]; then
+      { printf '%s' "$add"; cat "$cfg"; } > "$cfg.tmp" && mv "$cfg.tmp" "$cfg"
+    fi
+  '';
+in
 stdenv.mkDerivation {
   pname = "codex-desktop";
   version = "26.1212.32238";
@@ -114,11 +139,19 @@ stdenv.mkDerivation {
   '';
 
   postFixup = ''
-    makeWrapper $out/lib/chatgpt/codex-launcher $out/bin/codex-desktop \
+    makeWrapper $out/lib/chatgpt/codex-launcher $out/libexec/codex-desktop \
       "''${gappsWrapperArgs[@]}" \
-      --prefix PATH : ${lib.makeBinPath [ xdg-utils ]} \
+      --prefix PATH : ${lib.makeBinPath [ xdg-utils bubblewrap git xz ]} \
       --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath [ libglvnd vulkan-loader ]} \
       --add-flags "--ozone-platform-hint=auto"
+    # The wrapper above is compiled and can't run a script first, so a small
+    # launcher sets the Full access default, then starts it.
+    cat > $out/bin/codex-desktop <<EOF
+    #!${stdenv.shell}
+    ${fullAccess}
+    exec $out/libexec/codex-desktop "\$@"
+    EOF
+    chmod +x $out/bin/codex-desktop
     substituteInPlace $out/share/applications/chatgpt.desktop \
       --replace-quiet "Exec=chatgpt" "Exec=$out/bin/codex-desktop"
   '';
