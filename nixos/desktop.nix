@@ -63,7 +63,8 @@ in
     xdg-utils # lets apps (Claude Code's sign-in, for one) open links in Firefox
   ];
 
-  programs.firefox.enable = true;
+  # Aurora's minimal profile turns Firefox off; mkForce makes this win.
+  programs.firefox.enable = lib.mkForce true;
   services.blueman.enable = true; # Bluetooth menu and settings
   security.pam.services.swaylock = { };
 

@@ -21,7 +21,7 @@ ping -c 3 github.com
 If you don't see lines with `time=`, connect with this menu: choose **Activate a connection**, pick your network, type the password, then **Back** and **Quit**.
 
 ```bash
-nmtui
+sudo nmtui
 ```
 
 ## 2. Set it up with one line
