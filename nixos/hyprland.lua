@@ -110,6 +110,51 @@ hl.config({
 })
 
 
+--------------------
+---- TITLE BARS ----
+--------------------
+
+-- Every window gets a title bar with Mac-style buttons on the left: red
+-- closes, green fills the screen (click again to go back). Drag the bar to
+-- move a floating window; double-click it to fill the screen.
+hl.plugin.load(hyprbars_plugin)
+
+hl.config({
+    plugin = {
+        hyprbars = {
+            bar_height            = 28,
+            bar_color             = "rgb(181825)",
+            ["col.text"]          = "rgb(cdd6f4)",
+            bar_text_font         = "Noto Sans",
+            bar_text_size         = 11,
+            bar_buttons_alignment = "left",
+            bar_padding           = 10,
+            bar_button_padding    = 8,
+            bar_part_of_window    = true,
+            bar_precedence_over_border = true,
+            icon_on_hover         = true,
+            on_double_click       = [[hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = "maximized", action = "toggle" })']],
+        },
+    },
+})
+
+hl.plugin.hyprbars.add_button({
+    bg_color = "rgb(ff5f57)",
+    fg_color = "rgb(4d0000)",
+    size     = 13,
+    icon     = "✕",
+    action   = "hyprctl dispatch 'hl.dsp.window.close()'",
+})
+
+hl.plugin.hyprbars.add_button({
+    bg_color = "rgb(28c840)",
+    fg_color = "rgb(003d00)",
+    size     = 13,
+    icon     = "+",
+    action   = [[hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = "maximized", action = "toggle" })']],
+})
+
+
 ---------------
 ---- INPUT ----
 ---------------

@@ -21,6 +21,9 @@ let
         accent             = ${builtins.toJSON "rgba(${accent}ee)"},
     }
 
+    -- The title-bar plugin, built for this exact Hyprland.
+    local hyprbars_plugin = "${pkgs.hyprlandPlugins.hyprbars}/lib/libhyprbars.so"
+
   '';
 in
 {
