@@ -13,7 +13,13 @@
     "chargeLimitPercent": null
   },
   "appearance": {
-    "accent": "7aa2f7",
+    "accent": "cba6f7",
     "wallpaper": "nineish-catppuccin-mocha"
+  },
+  "dock": {
+    "enabled": true
+  },
+  "motion": {
+    "enabled": true
   }
 }
