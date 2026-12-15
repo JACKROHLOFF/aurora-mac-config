@@ -264,9 +264,12 @@ def _usable(w):
 
 
 def _usual(w):
-    """Where a new window opens: centred, 70% x 75% of the usable space."""
+    """Where a new window opens: 70% x 75% of the screen (the same size as
+    the `overlapping-window-size` rule in hyprland.lua), centred in the
+    usable space."""
     x, y, width, height = _usable(w)
-    nw, nh = round(width * 0.7), round(height * 0.75)
+    _, _, mw, mh, _ = _screen(w)
+    nw, nh = min(round(mw * 0.7), width), min(round(mh * 0.75), height)
     return [x + (width - nw) // 2, y + (height - nh) // 2, nw, nh]
 
 

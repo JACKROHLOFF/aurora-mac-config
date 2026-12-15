@@ -118,7 +118,7 @@ hl.config({
             render_power = 3,
             color        = 0x55000000,
         },
-        -- Blur stays cheap: one pass, only behind see-through things.
+        -- Blur stays cheap: two small passes, only behind see-through things.
         blur = {
             enabled = S.appearance.blur,
             size    = 6,
@@ -226,8 +226,8 @@ hl.config({
             bar_text_size         = 11,
             bar_text_weight       = "medium",
             bar_buttons_alignment = "left",
-            bar_padding           = 12,
-            bar_button_padding    = 8,
+            bar_padding           = theme.space.md,
+            bar_button_padding    = theme.space.sm,
             bar_part_of_window    = true,
             bar_precedence_over_border = true,
             -- Symbols always show, so it's clear what each button does.
