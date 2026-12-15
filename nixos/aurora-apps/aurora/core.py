@@ -23,6 +23,8 @@ REPO = Path(os.environ.get("AURORA_MAC_CONFIG_DIR", HOME / "aurora-mac-config"))
 SETTINGS_PATH = Path(os.environ.get("AURORA_SETTINGS", REPO / "nixos" / "settings.json"))
 STATE = Path(os.environ.get("XDG_STATE_HOME", HOME / ".local" / "state")) / "aurora"
 DEFAULTS_PATH = Path(__file__).with_name("defaults.json")
+# The PoppyOS logo files (branding.nix).
+BRANDING = Path(os.environ.get("POPPYOS_BRANDING", "/run/current-system/sw/share/poppyos"))
 
 WALLPAPER_DIRS = [
     Path("/run/current-system/sw/share/backgrounds/nixos"),
@@ -201,7 +203,7 @@ def wifi_level(signal):
 def wpctl_nodes(kind):
     """Sinks or Sources from `wpctl status`: [(id, name, is_default)].
 
-    Filters count too: the Mac's tuned microphone and the Aurora Focus Stereo
+    Filters count too: the Mac's tuned microphone and the Focus Stereo
     output are filter chains, which wpctl lists under "Filters", by their
     internal name, so their readable name comes from `wpctl inspect`.
     """

@@ -161,6 +161,13 @@ def bar(s, t):
     # notifications under the controls.
     menu = lambda name, page: f"{controlcenter} --{name}" if cc else settings_page(page)
 
+    # The PoppyOS poppy in the accent colour, where macOS has its Apple logo.
+    # Without the logo files (outside PoppyOS) the bar keeps a font icon.
+    glyph = core.BRANDING / "poppy-glyph.svg"
+    poppy = core.STATE / "waybar" / "poppy.svg"
+    if glyph.exists():
+        _write(poppy, glyph.read_text().replace('fill="#000000"', f'fill="#{t["colors"]["accent"]}"'))
+
     left = ["custom/logo"]
     if tb["showAppName"]:
         left.append("hyprland/window")
@@ -185,7 +192,7 @@ def bar(s, t):
         "modules-center": [],
         "modules-right": right,
         "custom/logo": {
-            "format": ICON["logo"],
+            "format": " " if glyph.exists() else ICON["logo"],
             "tooltip": False,
             "on-click": "aurora-controlcenter --menu",
         },
@@ -268,7 +275,14 @@ window#waybar {{ background: @menuBar; color: @text; }}
 }}
 
 #custom-logo {{ font-size: 16px; padding: 0 {sp['md']}px; color: @accent; }}
-#window {{ font-weight: 700; padding: 0 {sp['xs']}px; }}
+""" + (f"""#custom-logo, #custom-logo:hover {{
+  background-image: url("file://{poppy}");
+  background-size: auto {sp['lg']}px;
+  background-repeat: no-repeat;
+  background-position: center;
+  min-width: {sp['lg']}px;
+}}
+""" if glyph.exists() else "") + f"""#window {{ font-weight: 700; padding: 0 {sp['xs']}px; }}
 window#waybar.empty #window {{ padding: 0; margin: 0; }}
 
 #network, #bluetooth, #wireplumber, #custom-notifications, #custom-controlcenter {{ font-size: 15px; }}

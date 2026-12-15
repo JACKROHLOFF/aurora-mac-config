@@ -247,7 +247,7 @@ class Center:
         elif method == "GetCapabilities":
             invocation.return_value(GLib.Variant("(as)", (["actions", "body", "icon-static", "persistence"],)))
         elif method == "GetServerInformation":
-            invocation.return_value(GLib.Variant("(ssss)", ("Aurora", "Aurora", "1.0", "1.2")))
+            invocation.return_value(GLib.Variant("(ssss)", ("PoppyOS", "PoppyOS", "1.0", "1.2")))
 
     def _emit(self, signal, fmt, values):
         if self.conn:

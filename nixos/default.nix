@@ -5,6 +5,7 @@
 { ... }:
 {
   imports = [
+    ./branding.nix
     ./unfree.nix
     ./claude-code.nix
     ./claude-desktop.nix

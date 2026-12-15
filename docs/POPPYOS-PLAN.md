@@ -78,8 +78,15 @@ Each phase works on its own and is committed before the next starts.
 
 ## Branding files
 
-`branding/` holds the originals you supplied:
+`nixos/branding/` holds the logo, `nixos/wallpapers/superbloom.jpg` the wallpaper:
 
-- `poppy-logo.webp`: the poppy on white, 1024×1024
-- `poppyos-logo-wordmark.jpg`: the poppy with the word PoppyOS
-- `wallpaper-superbloom.jpg`: the poppy and lupine hills
+- `poppy-logo.png`: the poppy, transparent, 1024×1024. Every icon, the boot logo and About come from it.
+- `poppy-glyph.svg`: the one-colour poppy for the menu bar, traced from it. The menu bar draws it in the accent colour.
+- `poppy-logo-original.webp`, `poppyos-logo-wordmark.jpg`: the originals as supplied.
+
+## Progress
+
+- Phase 1 (rebrand this Mac): done in `nixos/branding.nix`.
+  - Name and version: `/etc/os-release` says PoppyOS 1.0.
+  - The poppy in the bootloader (Stage 2), on the boot splash and on the disk password screen.
+  - The menu-bar poppy, the About header, "About PoppyOS" in the menu, the superbloom wallpaper as the default, and "Focus Stereo" (formerly "Aurora Focus Stereo").

@@ -17,6 +17,16 @@ This is the owner's NixOS configuration for a 16-inch MacBook Pro (M4 Pro, board
 - Only `battery.chargeLimitPercent` is read by Nix (`mac.nix`, a udev rule), so it needs `./apply.sh`. Avoid adding more Nix-only settings.
 - Settings commits settings.json to git when its window closes ("Settings: …").
 
+## PoppyOS
+
+The system is being rebranded as PoppyOS on top of Aurora; `docs/POPPYOS-PLAN.md` has the plan and progress.
+
+- `nixos/branding.nix` holds the name (`system.nixos.distroName` and `/etc/os-release`), the bootloader logo (`boot.m1n1CustomLogo`), and Aurora's Plymouth theme with the poppy swapped in.
+- Change Aurora only through options and overlays, never by copying or patching its files, so its updates keep applying.
+- An overlay that replaces an Aurora package needs `lib.mkAfter`: Aurora's overlay from `/etc/nixos/flake.nix` is otherwise applied after ours and undoes it.
+- Logo files are in `nixos/branding/`; apps find them at `core.BRANDING` (`/run/current-system/sw/share/poppyos`; `POPPYOS_BRANDING` overrides it for tests).
+- Build check without the owner's `owner-base.nix` (root-only): copy `/etc/nixos` with `nixos/` as `mac` and a stand-in `owner-base.nix` (hostName `jOS`, user `jrohloff`), then build `.#nixosConfigurations.aurora.config.system.build.toplevel`.
+
 ## One system, not separate parts
 
 - Colours, spacing, rounding, fonts, cursor and motion live in `defaults.json` → `theme`. Every part takes them from there: Hyprland through the `theme` Lua table, GTK stylesheets through `core.gtk_colors` (`@accent`, `@base`...), our own apps through `ui.base_css` (accent, Mac window buttons, popup cards). Don't hard-code a colour or a size in one part.

@@ -489,7 +489,7 @@ class SoundMenu(_Menu):
 # --- the  menu --------------------------------------------------------------------
 
 MENU = [
-    ("About This Mac", ["aurora-settings", "--page", "about"], ""),
+    ("About PoppyOS", ["aurora-settings", "--page", "about"], ""),
     None,
     ("System Settings…", ["aurora-settings"], "⌘ ,"),
     ("App Library", ["aurora-launchpad"], "⌘ Space"),

@@ -3,7 +3,7 @@
     {
       "name": "libpipewire-module-filter-chain",
       "args": {
-        "node.description": "Aurora Focus Stereo",
+        "node.description": "Focus Stereo",
         "filter.graph": {
           "nodes": [
             {

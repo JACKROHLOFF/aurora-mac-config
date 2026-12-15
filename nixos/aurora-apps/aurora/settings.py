@@ -581,8 +581,8 @@ class SettingsWindow(Adw.ApplicationWindow):
         for kind, target, title in (("Sinks", "@DEFAULT_AUDIO_SINK@", "Output"),
                                     ("Sources", "@DEFAULT_AUDIO_SOURCE@", "Input")):
             nodes = self._wpctl_nodes(kind)
-            focus = title == "Output" and any(n[1] == "Aurora Focus Stereo" for n in nodes)
-            g = self.group(page, title, "Aurora Focus Stereo softens muddy low mids and blends the speakers a "
+            focus = title == "Output" and any(n[1] == "Focus Stereo" for n in nodes)
+            g = self.group(page, title, "Focus Stereo softens muddy low mids and blends the speakers a "
                            "little, then plays through the speakers or headphones. Pick them directly to hear "
                            "the sound untouched." if focus else None)
             if nodes:
@@ -1083,9 +1083,26 @@ class SettingsWindow(Adw.ApplicationWindow):
     # -- About ---------------------------------------------------------------------------
 
     def page_about(self, page):
+        osr = {k: v.strip('"') for k, v in
+               (l.split("=", 1) for l in Path("/etc/os-release").read_text().splitlines() if "=" in l)}
+        # The system's logo, name and version, like the top of About This Mac.
+        t = core.theme(self.s)
+        head = self.group(page)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=t["space"]["xs"],
+                      margin_bottom=t["space"]["lg"])
+        logo = core.BRANDING / "poppy-logo.png"
+        if logo.exists():
+            pic = Gtk.Image.new_from_file(str(logo))
+            pic.set_pixel_size(t["control"] * 4)
+            pic.set_margin_bottom(t["space"]["sm"])
+            box.append(pic)
+        box.append(Gtk.Label(label=osr.get("NAME", "PoppyOS"), css_classes=["title-1"]))
+        box.append(Gtk.Label(label=f"Version {osr.get('VERSION_ID', '')}".strip(), css_classes=["dim-label"]))
+        box.append(Gtk.Label(label="Built on Aurora", css_classes=["caption", "dim-label"]))
+        head.add(box)
+
         g = self.group(page)
         model = Path("/proc/device-tree/model")
-        osr = dict(l.split("=", 1) for l in Path("/etc/os-release").read_text().splitlines() if "=" in l)
         mem = int(re.search(r"MemTotal:\s+(\d+)", Path("/proc/meminfo").read_text()).group(1)) // (1024 * 1024)
         df = run(["df", "-h", "--output=size,avail", "/"]).splitlines()[-1].split()
         rows = [
@@ -1093,7 +1110,7 @@ class SettingsWindow(Adw.ApplicationWindow):
             ("Chip", "Apple M4 Pro"),
             ("Memory", f"{next((m for m in (8, 16, 18, 24, 32, 36, 48, 64, 96, 128) if m >= mem), mem)} GB"),
             ("Storage", f"{df[1]} free of {df[0]}" if len(df) == 2 else "—"),
-            ("System", osr.get("PRETTY_NAME", "NixOS").strip('"')),
+            ("System", osr.get("PRETTY_NAME", "PoppyOS")),
             ("Desktop", run(["hyprctl", "version"]).split("\n")[0].split(" built")[0] or "Hyprland"),
         ]
         for title, value in rows:
