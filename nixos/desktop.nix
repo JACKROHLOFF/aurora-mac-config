@@ -185,7 +185,9 @@ in
         accent-color = "blue";
         enable-animations = true;
       };
-      settings."org/gnome/desktop/wm/preferences".button-layout = ""; # title bars come from Hyprland
+      # Apps that draw their own title bar (Chrome, Files) put close and
+      # fill-screen on the left, like macOS and like Hyprland's title bars.
+      settings."org/gnome/desktop/wm/preferences".button-layout = "close,maximize:";
     }
   ];
 
@@ -210,8 +212,18 @@ in
   fonts.packages = with pkgs; [
     noto-fonts
     noto-fonts-color-emoji
+    liberation_ttf # stands in for Arial, Times and Courier, so web pages keep their layout
     nerd-fonts.symbols-only # the icons in the top bar
   ];
+
+  # Web pages and apps that ask for "a sans-serif font" get the same one as
+  # the rest of the desktop.
+  fonts.fontconfig.defaultFonts = {
+    sansSerif = [ theme.font ];
+    serif = [ "Noto Serif" ];
+    monospace = [ "Noto Sans Mono" ];
+    emoji = [ "Noto Color Emoji" ];
+  };
 
   # Start Hyprland after you log in on the first text screen. If it ever
   # fails, you land back at the text screen; the other text screens

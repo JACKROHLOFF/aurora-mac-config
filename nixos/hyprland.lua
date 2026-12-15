@@ -307,6 +307,14 @@ hl.window_rule({
     no_focus = true,
 })
 
+-- Apps that draw their own title bar with tabs or a toolbar (Chrome, Files)
+-- skip Hyprland's, so there's one bar, with the buttons on the left.
+hl.window_rule({
+    name  = "own-title-bar",
+    match = { class = "^(google-chrome|org\\.gnome\\.Nautilus)$" },
+    ["hyprbars:no_bar"] = true,
+})
+
 -- Settings windows open floating and centred, like small macOS panels.
 hl.window_rule({
     name   = "float-settings-tools",
