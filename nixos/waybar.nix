@@ -1,7 +1,18 @@
 # The top bar. It sits in the notch strip, like the macOS menu bar: items on
 # the left and right, nothing in the middle where the camera is.
-{ ... }:
+{ pkgs, ... }:
 let
+  # Click a bar item once to open its settings window, again to close it.
+  # Usage: toggle <window class> <command>
+  toggle = pkgs.writeShellScript "bar-toggle" ''
+    class="$1"; shift
+    if hyprctl clients | grep -qxF "	class: $class"; then
+      hyprctl dispatch "hl.dsp.window.close({ window = \"class:$class\" })"
+    else
+      exec "$@"
+    fi
+  '';
+
   # 37 logical pixels at 2x is 74 physical pixels: the height of the strip
   # beside the notch on the 16-inch panel (2234 - 2160).
   barHeight = 37;
@@ -13,6 +24,7 @@ let
     spacing = 12;
 
     modules-left = [
+      "custom/close"
       "hyprland/workspaces"
       "hyprland/window"
     ];
@@ -27,6 +39,13 @@ let
       "battery"
       "clock"
     ];
+
+    # A close button for the window you're using, like the red dot on macOS.
+    "custom/close" = {
+      format = "✕";
+      tooltip-format = "Close this window (⌘Q)";
+      on-click = "hyprctl dispatch 'hl.dsp.window.close()'";
+    };
 
     "hyprland/window" = {
       max-length = 40;
@@ -54,14 +73,14 @@ let
     wireplumber = {
       format = "Volume {volume}%";
       format-muted = "Muted";
-      on-click = "pwvucontrol";
+      on-click = "${toggle} com.saivert.pwvucontrol pwvucontrol";
     };
 
     bluetooth = {
       format = "Bluetooth";
       format-off = "Bluetooth off";
       format-connected = "Bluetooth: {device_alias}";
-      on-click = "blueman-manager";
+      on-click = "${toggle} blueman-manager blueman-manager";
     };
 
     network = {
@@ -69,7 +88,7 @@ let
       format-ethernet = "Wired";
       format-disconnected = "Offline";
       tooltip-format = "{ifname}: {ipaddr}";
-      on-click = "nm-connection-editor";
+      on-click = "${toggle} nm-connection-editor nm-connection-editor";
     };
 
     battery = {

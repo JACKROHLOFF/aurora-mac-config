@@ -21,6 +21,16 @@ window#waybar {
   background: #7aa2f7;
 }
 
+#custom-close {
+  padding: 0 10px;
+  color: #f38ba8;
+}
+
+#custom-close:hover {
+  background: #f38ba8;
+  color: #1e1e2e;
+}
+
 #window,
 #tray,
 #power-profiles-daemon,

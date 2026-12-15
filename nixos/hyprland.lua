@@ -88,6 +88,12 @@ hl.config({
         },
     },
 
+    cursor = {
+        -- Draw the pointer in software. The Mac's hardware cursor lags behind
+        -- and drifts away from where clicks land.
+        no_hardware_cursors = true,
+    },
+
     animations = {
         enabled = true,
     },
@@ -211,6 +217,6 @@ hl.window_rule({
 -- Settings windows open floating, like small macOS panels.
 hl.window_rule({
     name  = "float-settings-tools",
-    match = { class = "^(com.saivert.pwvucontrol|nm-connection-editor|.blueman-manager-wrapped|nwg-displays)$" },
+    match = { class = "^(com.saivert.pwvucontrol|nm-connection-editor|blueman-manager|nwg-displays)$" },
     float = true,
 })
