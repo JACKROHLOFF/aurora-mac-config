@@ -435,7 +435,7 @@ def wallpaper(s, t):
 
 
 def fuzzel(s, t):
-    """⌘⇧Space search and "are you sure?" prompts, in the popup style."""
+    """⌥⌘Space search and "are you sure?" prompts, in the popup style."""
     c = t["colors"]
     sp = t["space"]
     _write(core.STATE / "fuzzel.ini", f"""[main]

@@ -69,7 +69,7 @@ in
     nwg-dock-hyprland # Dock
     mako # plain notifications, when the Control Center is off (it shows them otherwise)
     hyprpaper # wallpaper
-    fuzzel # quick app search (⌘⇧Space) and "are you sure?" prompts
+    fuzzel # quick app search (⌥⌘Space) and "are you sure?" prompts
     swaylock # lock screen
     swayidle # locks after inactivity and before sleep
     brightnessctl # screen brightness

@@ -828,7 +828,7 @@ class SettingsWindow(Adw.ApplicationWindow):
                      ("15 minutes", 15), ("30 minutes", 30), ("1 hour", 60)])
         self.switch(g, "Lock before sleep", "lock.beforeSleep")
         now = self.group(page)
-        self.action(now, "Lock Now", lambda: spawn(["aurora-desktop", "lock"]), "Or press ⌘ L",
+        self.action(now, "Lock Now", lambda: spawn(["aurora-desktop", "lock"]), "Or press ⌃ ⌘ Q",
                     icon="system-lock-screen-symbolic")
 
     # -- Battery ----------------------------------------------------------------------

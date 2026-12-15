@@ -23,7 +23,7 @@ Later changes refresh the desktop on their own. Full walkthrough: [docs/DAY-ONE.
 - **Menu bar** in the notch strip: the  menu (About, System Settings, App Library, Lock, Restart, Shut Down, Log Out), the active app's name, desktop dots, icons for Wi-Fi, Bluetooth, volume and battery, the Control Center button, and the clock. The bell only shows when there are notifications (or Do Not Disturb is on).
 - **Dock** with your pinned apps, a dot under each open app, and the App Library button at its start.
 - **App Library** (⌘ Space or the Dock button): a card of every app that grows out of the Dock button. Type to search; rarely used tools are in the Utilities folder.
-- **Control Center** (the button by the clock, the clock itself, or ⌘ N): a small card that springs out of the corner with Wi-Fi, Bluetooth, Do Not Disturb, brightness, volume and what's playing, and your notifications underneath.
+- **Control Center** (the button by the clock, or the clock itself): a small card that springs out of the corner with Wi-Fi, Bluetooth, Do Not Disturb, brightness, volume and what's playing, and your notifications underneath.
 - **Wi-Fi, Bluetooth and Sound menus**: click those icons in the menu bar for a small menu like the Mac's: a switch, nearby networks or your devices or speakers, and a way to Settings.
 - **Notifications** slide in under the menu bar's right end and wait in Control Center until you click or clear them. Do Not Disturb keeps them quiet.
 - **The Mac's pointer** (black arrow, hand, text beam) everywhere.
@@ -57,26 +57,36 @@ Every choice lives in `nixos/settings.json`, and you can change it in three ways
 | `launchpad.hiddenApps` | Apps to leave out of the App Library, by desktop file name | none |
 | `battery.chargeLimitPercent` | Stop charging at 80% (`null` = no limit). The only one that needs `./apply.sh` | no limit |
 
-## Keys (⌘ = Super)
+## Keys
+
+The same as on a Mac: ⌘ is Command (Super), ⌥ Option, ⌃ Control, ⇧ Shift. Linux apps expect Ctrl where Mac apps expect ⌘, so `hyprland.lua` hands ⌘ + a key to the app as Ctrl + that key (Ctrl + Shift in the Terminal), and turns the Mac's text keys into Linux's.
 
 | Keys | Does |
 |---|---|
-| ⌘ Space | App Library (⌘ ⇧ Space: quick search) |
-| ⌘ Return | Terminal |
-| ⌘ B | Chrome |
-| ⌘ E | Files |
-| ⌘ , | Settings |
-| ⌘ N | Control Center |
-| ⌘ Q | Close window |
+| ⌘ C, ⌘ V, ⌘ X, ⌘ Z, ⇧ ⌘ Z, ⌘ A, ⌘ S, ⌘ F, ⌘ T, ⌘ N, ⌘ L, ⌘ R, ⌘ P… | The app's own command: copy, paste, cut, undo, redo, select all, save, find, new tab, new window, address bar, reload, print… |
+| ⌘ 1 to ⌘ 9, ⌘ + / ⌘ − / ⌘ 0 | Pick a tab; zoom in, out, back to normal |
+| ⌘ [ / ⌘ ], ⇧ ⌘ [ / ⇧ ⌘ ] (or ⌥ ⌘ ← / →) | Back / forward; previous / next tab |
+| ⌘ ← / → / ↑ / ↓ | Start or end of the line / of the document (add ⇧ to select) |
+| ⌥ ← / →, ⌥ ⌫, ⌘ ⌫ | A word at a time (add ⇧ to select); delete a word; delete to the start of the line |
+| ⌘ K | Clear the Terminal |
+| ⌘ W | Close the tab or window |
+| ⌘ Q | Quit the app (all its windows) |
+| ⌘ H, ⌥ ⌘ H | Hide the app; hide the others |
 | ⌘ M | Minimize to the Dock |
-| ⌘ Ctrl F | Zoom (again to go back) |
-| ⌘ V | Float the window, or tile it again |
-| ⌘ J | Switch side-by-side windows to stacked, or back |
-| ⌘ L | Lock |
-| ⌘ arrows | Move between windows |
-| ⌘ 1 to 0 | Go to desktop 1 to 10 (add ⇧ to move the window there) |
-| ⌘ ⇧ 3 / ⌘ ⇧ 4 | Screenshot of the screen / of an area, to the clipboard |
-| ⌘ ⇧ M | Leave Hyprland (back to the text screen) |
+| ⌃ ⌘ F | Zoom (again to go back) |
+| ⌘ Tab, ⇧ ⌘ Tab | Switch apps (keep ⌘ down and press Tab again to go further) |
+| ⌘ \` | Next window of the same app |
+| ⌥ ⌘ Esc | Force quit the app in front |
+| ⌘ Space (or the 🔍 key) | App Library (⌥ ⌘ Space: quick search) |
+| ⌘ , | Settings |
+| 🌙 key | Do Not Disturb on or off |
+| ⇧ ⌘ 3 / ⇧ ⌘ 4 | Screenshot of the screen / of an area, saved on the Desktop (add ⌃ to copy it instead) |
+| ⌃ ← / ⌃ → | The desktop to the left / right |
+| ⌃ 1 to ⌃ 0 | Go to desktop 1 to 10 (add ⇧ to take the window there) |
+| ⌃ ⌘ + drag, ⌃ ⌘ + right-drag | Move a window from anywhere in it; resize it |
+| ⌃ ⌘ Q | Lock |
+| ⇧ ⌘ Q | Log out (asks first; ⌥ ⇧ ⌘ Q doesn't ask) |
+| ⌃ ⌥ arrows, ⌃ ⌥ V, ⌃ ⌥ J | Not on a Mac, for tiled windows: move between windows; float a window or tile it again; stack side-by-side windows or put them back |
 
 ## Files
 

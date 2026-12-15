@@ -272,45 +272,218 @@ end
 ---- KEYBINDINGS ----
 ---------------------
 
+-- Laid out like macOS (⌘ is Super, ⌥ is Alt, ⌃ is Ctrl). Linux apps expect
+-- Ctrl where Mac apps expect ⌘, so ⌘ + a key reaches the app as Ctrl + that
+-- key (⌘C copies, ⌘T opens a tab), and the Mac's text keys are turned into
+-- Linux's (⌥← jumps a word, ⌘← goes to the start of the line). Desktops
+-- moved to ⌃, as on the Mac, so ⌘ + a number reaches the app (Chrome tabs).
+
 local mod = "SUPER"
+local send = hl.dsp.send_shortcut
+local function active() return hl.get_active_window() end
 
-hl.bind(mod .. " + Return", hl.dsp.exec_cmd(terminal))
-hl.bind(mod .. " + Space",  hl.dsp.exec_cmd(launchpad))
-hl.bind(mod .. " + SHIFT + Space", hl.dsp.exec_cmd("fuzzel --config " .. state .. "/fuzzel.ini"))
-hl.bind(mod .. " + B",      hl.dsp.exec_cmd(browser))
-hl.bind(mod .. " + E",      hl.dsp.exec_cmd(files))
-hl.bind(mod .. " + comma",  hl.dsp.exec_cmd("aurora-settings"))
-hl.bind(mod .. " + Q",      hl.dsp.window.close())
-hl.bind(mod .. " + M",      hl.dsp.exec_cmd("aurora-desktop window minimize"))
-hl.bind(mod .. " + CTRL + F", hl.dsp.exec_cmd("aurora-desktop window zoom"))
-hl.bind(mod .. " + V",      hl.dsp.window.float({ action = "toggle" }))
-hl.bind(mod .. " + J",      hl.dsp.layout("togglesplit"))
-hl.bind(mod .. " + L",      hl.dsp.exec_cmd(lock))
-hl.bind(mod .. " + N",      hl.dsp.exec_cmd("aurora-desktop panel"))
-hl.bind(mod .. " + SHIFT + M", hl.dsp.exec_cmd("hyprctl dispatch 'hl.dsp.exit()'"))
-
--- Screenshots to the clipboard, as on macOS: whole screen, or drag an area.
-hl.bind(mod .. " + SHIFT + 3", hl.dsp.exec_cmd('grim - | wl-copy'))
-hl.bind(mod .. " + SHIFT + 4", hl.dsp.exec_cmd('grim -g "$(slurp)" - | wl-copy'))
-
--- Move focus with the arrow keys.
-hl.bind(mod .. " + left",  hl.dsp.focus({ direction = "left" }))
-hl.bind(mod .. " + right", hl.dsp.focus({ direction = "right" }))
-hl.bind(mod .. " + up",    hl.dsp.focus({ direction = "up" }))
-hl.bind(mod .. " + down",  hl.dsp.focus({ direction = "down" }))
-
--- Desktops 1 to 10 (key 0 is 10); add Shift to move the window there.
-for i = 1, 10 do
-    local key = i % 10
-    hl.bind(mod .. " + " .. key,         hl.dsp.focus({ workspace = i }))
-    hl.bind(mod .. " + SHIFT + " .. key, hl.dsp.window.move({ workspace = i }))
+-- Terminals use Ctrl + C to stop a program, so they get Ctrl + Shift instead.
+local terminals = { foot = true }
+-- Our own apps don't know Ctrl + W, so ⌘W closes their window directly.
+local function closes_directly(w)
+    return terminals[w.class] or w.class:find("^dev%.aurora%.") ~= nil
+end
+local function in_terminal()
+    local w = active()
+    return w ~= nil and terminals[w.class] == true
 end
 
--- Scroll through desktops; drag windows with ⌘ + click, resize with ⌘ + right-click.
+-- ⌘ + key in an app → `mods` + `key` (`term` instead in a terminal).
+local function app_key(keys, mods, key, term)
+    hl.bind(keys, function()
+        local m = mods
+        if term and in_terminal() then m = term end
+        hl.dispatch(send({ mods = m, key = key }))
+    end, { repeating = true })
+end
+
+-- Every app's own ⌘ shortcuts: ⌘C ⌘V ⌘X ⌘Z ⌘A ⌘S ⌘F ⌘T ⌘N ⌘R ⌘L ⌘P ⌘O…,
+-- and with ⇧ (⇧⌘T reopens a tab, ⇧⌘Z redoes). ⌘F ⌘K ⌘H ⌘M ⌘Q ⌘W are below.
+for key in ("abcdegijlnoprstuvxyz"):gmatch(".") do
+    app_key(mod .. " + " .. key, "CTRL", key, "CTRL + SHIFT")
+    app_key(mod .. " + SHIFT + " .. key, "CTRL + SHIFT", key)
+end
+for key in ("fkw"):gmatch(".") do app_key(mod .. " + SHIFT + " .. key, "CTRL + SHIFT", key) end
+-- ⌘K clears the terminal (Ctrl + L); ⌘F searches it (foot's Ctrl + Shift + R).
+hl.bind(mod .. " + k", function()
+    if in_terminal() then hl.dispatch(send({ mods = "CTRL", key = "l" }))
+    else hl.dispatch(send({ mods = "CTRL", key = "k" })) end
+end)
+hl.bind(mod .. " + f", function()
+    if in_terminal() then hl.dispatch(send({ mods = "CTRL + SHIFT", key = "r" }))
+    else hl.dispatch(send({ mods = "CTRL", key = "f" })) end
+end)
+-- ⌘1…⌘9 pick a tab; ⌘+ ⌘- ⌘0 zoom; ⌘/ and ⌘Return as in the app.
+for i = 0, 9 do app_key(mod .. " + " .. i, "CTRL", tostring(i)) end
+app_key(mod .. " + equal",  "CTRL", "equal")
+app_key(mod .. " + minus",  "CTRL", "minus")
+app_key(mod .. " + slash",  "CTRL", "slash")
+app_key(mod .. " + Return", "CTRL", "Return")
+-- ⌘[ ⌘] back and forward; ⇧⌘[ ⇧⌘] and ⌥⌘← ⌥⌘→ the previous and next tab.
+app_key(mod .. " + bracketleft",  "ALT", "Left")
+app_key(mod .. " + bracketright", "ALT", "Right")
+app_key(mod .. " + SHIFT + bracketleft",  "CTRL", "Page_Up")
+app_key(mod .. " + SHIFT + bracketright", "CTRL", "Page_Down")
+app_key(mod .. " + ALT + left",  "CTRL", "Page_Up")
+app_key(mod .. " + ALT + right", "CTRL", "Page_Down")
+
+-- Moving in text: ⌘← ⌘→ start and end of the line, ⌘↑ ⌘↓ of the document,
+-- ⌥← ⌥→ a word at a time; add ⇧ to select. ⌥⌫ deletes a word, ⌘⌫ the line.
+for _, sel in ipairs({ "", "SHIFT" }) do
+    local plus = sel == "" and "" or " + " .. sel
+    local with = sel == "" and "" or sel .. " + "
+    app_key(mod .. plus .. " + left",  sel, "Home")
+    app_key(mod .. plus .. " + right", sel, "End")
+    app_key(mod .. plus .. " + up",    with .. "CTRL", "Home")
+    app_key(mod .. plus .. " + down",  with .. "CTRL", "End")
+    app_key("ALT" .. plus .. " + left",  with .. "CTRL", "Left")
+    app_key("ALT" .. plus .. " + right", with .. "CTRL", "Right")
+end
+app_key("ALT + BackSpace", "CTRL", "BackSpace")
+hl.bind(mod .. " + BackSpace", function()
+    if in_terminal() then
+        hl.dispatch(send({ mods = "CTRL", key = "u" }))
+    else
+        hl.dispatch(send({ mods = "SHIFT", key = "Home" }))
+        hl.dispatch(send({ mods = "", key = "BackSpace" }))
+    end
+end, { repeating = true })
+
+-- Windows and apps.
+-- ⌘W closes the tab or window; ⌘Q quits the app (all its windows);
+-- ⌘H hides the app and ⌥⌘H the others; ⌘M minimizes; ⌃⌘F zooms;
+-- ⌥⌘Esc force quits.
+local function each(windows, fn)
+    for _, w in ipairs(windows) do
+        if w.mapped and not (w.workspace and w.workspace.special) then fn(w) end
+    end
+end
+local function hide(w)
+    hl.dispatch(hl.dsp.window.move({ workspace = "special:minimized", window = "address:" .. w.address, follow = false }))
+end
+hl.bind(mod .. " + w", function()
+    local w = active()
+    if not w then return end
+    if closes_directly(w) then hl.dispatch(hl.dsp.window.close())
+    else hl.dispatch(send({ mods = "CTRL", key = "w" })) end
+end)
+hl.bind(mod .. " + q", function()
+    local w = active()
+    if not w then return end
+    for _, o in ipairs(hl.get_windows({ class = w.class })) do
+        hl.dispatch(hl.dsp.window.close({ window = "address:" .. o.address }))
+    end
+end)
+hl.bind(mod .. " + h", function()
+    local w = active()
+    if w then each(hl.get_windows({ class = w.class }), hide) end
+end)
+hl.bind(mod .. " + ALT + h", function()
+    local w = active()
+    if not w or not w.workspace then return end
+    each(hl.get_workspace_windows(w.workspace.id), function(o)
+        if o.class ~= w.class then hide(o) end
+    end)
+end)
+hl.bind(mod .. " + m",        hl.dsp.exec_cmd("aurora-desktop window minimize"))
+hl.bind(mod .. " + CTRL + f", hl.dsp.exec_cmd("aurora-desktop window zoom"))
+hl.bind(mod .. " + ALT + Escape", hl.dsp.window.kill())
+
+-- ⌘Tab: the app you used before; keep ⌘ down and press Tab again to go
+-- further back, ⇧ to go the other way. ⌘` goes through this app's windows.
+local switching = nil
+local function app_order()
+    local seen, apps = {}, {}
+    local list = {}
+    each(hl.get_windows(), function(w) table.insert(list, w) end)
+    table.sort(list, function(a, b) return a.focus_history_id < b.focus_history_id end)
+    for _, w in ipairs(list) do
+        if not seen[w.class] then seen[w.class] = true; table.insert(apps, w.address) end
+    end
+    return apps
+end
+local function switch_app(step)
+    -- A new round if ⌘ was let go (or, should that be missed, after a pause).
+    if not switching or os.time() - switching.time > 2 then
+        switching = { apps = app_order(), at = 1 }
+    end
+    switching.time = os.time()
+    local n = #switching.apps
+    if n < 2 then return end
+    switching.at = (switching.at - 1 + step) % n + 1
+    hl.dispatch(hl.dsp.focus({ window = "address:" .. switching.apps[switching.at] }))
+    hl.dispatch(hl.dsp.window.bring_to_top())
+end
+hl.bind(mod .. " + Tab",         function() switch_app(1) end)
+hl.bind(mod .. " + SHIFT + Tab", function() switch_app(-1) end)
+for _, k in ipairs({ "Super_L", "Super_R" }) do
+    hl.bind(mod .. " + " .. k, function() switching = nil end, { release = true })
+end
+hl.bind(mod .. " + grave", function()
+    local w = active()
+    if not w then return end
+    local oldest = nil
+    each(hl.get_windows({ class = w.class }), function(o)
+        if o.address ~= w.address and (not oldest or o.focus_history_id > oldest.focus_history_id) then oldest = o end
+    end)
+    if oldest then
+        hl.dispatch(hl.dsp.focus({ window = "address:" .. oldest.address }))
+        hl.dispatch(hl.dsp.window.bring_to_top())
+    end
+end)
+
+-- The system.
+hl.bind(mod .. " + Space",       hl.dsp.exec_cmd(launchpad))
+hl.bind(mod .. " + ALT + Space", hl.dsp.exec_cmd("fuzzel --config " .. state .. "/fuzzel.ini"))
+hl.bind(mod .. " + comma",       hl.dsp.exec_cmd("aurora-settings"))
+hl.bind(mod .. " + CTRL + q",    hl.dsp.exec_cmd(lock))
+hl.bind(mod .. " + SHIFT + q",   hl.dsp.exec_cmd("aurora-desktop power logout"))
+hl.bind(mod .. " + ALT + SHIFT + q", hl.dsp.exit())
+
+-- The Mac's own keys in the top row: Spotlight (App Library) and Do Not Disturb.
+hl.bind("code:225", hl.dsp.exec_cmd(launchpad))
+hl.bind("code:599", hl.dsp.exec_cmd("aurora-desktop switch dnd"))
+
+-- Screenshots, as on macOS: ⇧⌘3 the screen, ⇧⌘4 an area you drag, saved on
+-- the Desktop. Add ⌃ to copy to the clipboard instead.
+local shot = 'mkdir -p "$HOME/Desktop" && f="$HOME/Desktop/Screenshot $(date "+%Y-%m-%d at %H.%M.%S").png" && '
+local saved = ' "$f" && notify-send -i "$f" "Screenshot" "Saved to the Desktop"'
+hl.bind(mod .. " + SHIFT + 3", hl.dsp.exec_cmd(shot .. "grim" .. saved))
+hl.bind(mod .. " + SHIFT + 4", hl.dsp.exec_cmd(shot .. 'g="$(slurp)" && grim -g "$g"' .. saved))
+hl.bind(mod .. " + CTRL + SHIFT + 3", hl.dsp.exec_cmd('grim - | wl-copy'))
+hl.bind(mod .. " + CTRL + SHIFT + 4", hl.dsp.exec_cmd('g="$(slurp)" && grim -g "$g" - | wl-copy'))
+
+-- Desktops, as on macOS: ⌃← ⌃→ the one beside, ⌃1 to ⌃0 desktop 1 to 10
+-- (add ⇧ to take the window there).
+hl.bind("CTRL + left",  hl.dsp.focus({ workspace = "e-1" }))
+hl.bind("CTRL + right", hl.dsp.focus({ workspace = "e+1" }))
+for i = 1, 10 do
+    local key = i % 10
+    hl.bind("CTRL + " .. key,         hl.dsp.focus({ workspace = i }))
+    hl.bind("CTRL + SHIFT + " .. key, hl.dsp.window.move({ workspace = i }))
+end
+
+-- Arranging windows (macOS has no keys for these): ⌃⌥ arrows move between
+-- windows, ⌃⌥V floats a window or tiles it again, ⌃⌥J stacks side-by-side
+-- windows or puts them back.
+hl.bind("CTRL + ALT + left",  hl.dsp.focus({ direction = "left" }))
+hl.bind("CTRL + ALT + right", hl.dsp.focus({ direction = "right" }))
+hl.bind("CTRL + ALT + up",    hl.dsp.focus({ direction = "up" }))
+hl.bind("CTRL + ALT + down",  hl.dsp.focus({ direction = "down" }))
+hl.bind("CTRL + ALT + v",     hl.dsp.window.float({ action = "toggle" }))
+hl.bind("CTRL + ALT + j",     hl.dsp.layout("togglesplit"))
+
+-- Scroll through desktops with ⌘; move a window by dragging with ⌃⌘ held
+-- (as on macOS), resize it with ⌃⌘ + right-click.
 hl.bind(mod .. " + mouse_down", hl.dsp.focus({ workspace = "e+1" }))
 hl.bind(mod .. " + mouse_up",   hl.dsp.focus({ workspace = "e-1" }))
-hl.bind(mod .. " + mouse:272",  hl.dsp.window.drag(),   { mouse = true })
-hl.bind(mod .. " + mouse:273",  hl.dsp.window.resize(), { mouse = true })
+hl.bind(mod .. " + CTRL + mouse:272", hl.dsp.window.drag(),   { mouse = true })
+hl.bind(mod .. " + CTRL + mouse:273", hl.dsp.window.resize(), { mouse = true })
 
 -- Volume, brightness and media keys. These also work on the lock screen.
 hl.bind("XF86AudioRaiseVolume",  hl.dsp.exec_cmd("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+"), { locked = true, repeating = true })

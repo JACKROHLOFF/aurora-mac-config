@@ -494,11 +494,11 @@ MENU = [
     ("System Settings…", ["aurora-settings"], "⌘ ,"),
     ("App Library", ["aurora-launchpad"], "⌘ Space"),
     None,
-    ("Lock Screen", ["aurora-desktop", "lock"], "⌘ L"),
+    ("Lock Screen", ["aurora-desktop", "lock"], "⌃ ⌘ Q"),
     None,
     ("Restart…", ["aurora-desktop", "power", "restart"], ""),
     ("Shut Down…", ["aurora-desktop", "power", "shutdown"], ""),
-    ("Log Out…", ["aurora-desktop", "power", "logout"], ""),
+    ("Log Out…", ["aurora-desktop", "power", "logout"], "⇧ ⌘ Q"),
 ]
 
 
