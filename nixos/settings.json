@@ -23,6 +23,6 @@
     "enabled": true
   },
   "windows": {
-    "titleBars": false
+    "titleBars": true
   }
 }
