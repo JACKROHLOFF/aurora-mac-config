@@ -5,7 +5,8 @@
 # adds what settings.json asks for.
 { lib, ... }:
 let
-  settings = builtins.fromJSON (builtins.readFile ./settings.json);
+  defaults = builtins.fromJSON (builtins.readFile ./aurora-apps/aurora/defaults.json);
+  settings = lib.recursiveUpdate defaults.settings (builtins.fromJSON (builtins.readFile ./settings.json));
   limit = settings.battery.chargeLimitPercent;
 in
 {
@@ -15,6 +16,11 @@ in
       message = "aurora-mac-config: battery.chargeLimitPercent in settings.json must be null (no limit) or a whole number from 50 to 100.";
     }
   ];
+
+  # The clock follows where the Mac is: the time zone is set from Wi-Fi
+  # location (geoclue) and changes on its own when you travel.
+  services.automatic-timezoned.enable = true;
+  time.timeZone = lib.mkForce null;
 
   # Stop charging at the limit to keep the battery healthy. null means no limit.
   services.udev.extraRules = lib.mkIf (limit != null) ''

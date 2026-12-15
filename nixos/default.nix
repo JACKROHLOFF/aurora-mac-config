@@ -5,9 +5,10 @@
 { ... }:
 {
   imports = [
+    ./unfree.nix
     ./claude-code.nix
+    ./claude-desktop.nix
     ./desktop.nix
-    ./waybar.nix
     ./mac.nix
   ];
 }

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=App Library
+Comment=All your apps
+Exec=aurora-launchpad
+Icon=view-app-grid-symbolic
+Categories=System;
+NoDisplay=true
+StartupWMClass=dev.aurora.Launchpad

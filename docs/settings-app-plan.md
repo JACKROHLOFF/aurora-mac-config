@@ -1,42 +1,34 @@
-# Settings app plan
+# Settings app
 
-A settings app for the Hyprland desktop, built later on the Mac once Aurora is running.
+Built in version 2: `nixos/aurora-apps/aurora/settings.py` (Python, GTK 4, libadwaita), opened with ⌘ , or from the menu bar's logo menu.
 
 ## The one rule
 
-Every lasting choice lives in `nixos/settings.json`. The app edits that file and then runs `./apply.sh switch`. Changes made by clicking and changes made by an AI agent go to the same place, so they never conflict.
+Every lasting choice lives in `nixos/settings.json` (defaults in `aurora-apps/aurora/defaults.json`). Settings, `aurora-desktop set`, and AI agents all edit that file, so they never conflict. Changes apply right away through `aurora-desktop refresh`. Only the battery charge limit needs `./apply.sh` (Settings shows an Apply button for it).
 
-Things that change all the time stay out of `settings.json`. The app talks directly to the services that already run them:
+Things that change all the time stay out of `settings.json`; Settings talks to the services that run them:
 
-| Area | Lives in | Service the app talks to |
-|---|---|---|
-| Wi-Fi networks | NetworkManager | `nmcli` / D-Bus |
-| Bluetooth pairing | BlueZ | `bluetoothctl` / D-Bus |
-| Volume, output device | PipeWire | `wpctl` |
-| Screen brightness | kernel backlight | `brightnessctl` |
-| Power mode (right now) | Aurora's power-profiles service | `powerprofilesctl` / D-Bus |
-| Touch ID fingers | fprintd (Aurora's) | `fprintd-enroll`, `fprintd-list`, `fprintd-delete` |
+| Area | Service |
+|---|---|
+| Wi-Fi networks | `nmcli` |
+| Bluetooth devices and pairing | `bluetoothctl` |
+| Volume, devices, per-app volume | `wpctl` |
+| Brightness | `brightnessctl` |
+| External displays | `hyprctl monitors all` (choices saved in `display.external`) |
+| Wi-Fi details, known networks | `nmcli` |
+| Time zone | `timedatectl` (set automatically by `automatic-timezoned`) |
+| Battery details | `upower` |
+| Touch ID | `fprintd-list`, `fprintd-enroll`, `fprintd-delete` |
+| Do Not Disturb | `swaync-client` |
 
-## First screens, in order
+## Pages
 
-1. **Display:** scale for the built-in screen (`display.scale`), and external display arrangement (open `nwg-displays` until we build our own).
-2. **Keyboard and trackpad:** layout (`input.keyboardLayout`), natural scrolling (`input.naturalScroll`).
-3. **Battery:** charge limit (`battery.chargeLimitPercent`, null or 80) and power mode.
-4. **Lock and sleep:** lock after N minutes (`lock.afterMinutes`).
-5. **Touch ID:** add, list and remove fingerprints. Today this is command-line only on a minimal desktop.
-6. **Appearance:** accent colour (`appearance.accent`). Later, wallpaper and themes.
-7. **Wi-Fi, Bluetooth, sound:** at first, buttons that open `nm-connection-editor`, `blueman-manager` and `pwvucontrol`.
+Wi-Fi, Bluetooth, Sound, Displays, Desktop & Dock, Menu Bar, Date & Time, Appearance, Animations, Notifications, Keyboard & Trackpad, Lock Screen, Battery, Touch ID, About. `aurora-settings --page NAME` opens one directly.
 
-## How to build it
+## Next ideas
 
-Decide on the Mac. Two good options:
+Settings never sends you to another app: the old helpers (Network Connections, Bluetooth Manager, pwvucontrol, nwg-displays) are gone.
 
-- **GTK 4 with libadwaita**, in Python or Rust: looks like a normal app, easy for an agent to write and test.
-- **Quickshell (QML)**: could also replace Waybar, so the bar and settings share one look.
-
-Either way: read `settings.json`, show the screens, write `settings.json`, run `./apply.sh switch` in a terminal window so the password prompt and any error are visible, then commit the change to git.
-
-## Not yet decided
-
-- Whether the app can apply without a terminal (needs a polkit rule allowing `nixos-rebuild switch` for the owner).
-- Whether Waybar's colours should follow `appearance.accent` (today `waybar.css` has its own copy).
+- Edit the Dock's pinned apps by dragging.
+- A light appearance (a second palette in `defaults.json`).
+- Power modes, once Aurora exposes them.

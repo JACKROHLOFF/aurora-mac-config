@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Control Center
+Comment=Wi-Fi, Bluetooth, sound, brightness and what's playing
+Exec=aurora-controlcenter
+Icon=preferences-system-symbolic
+Categories=System;
+NoDisplay=true
+StartupWMClass=dev.aurora.ControlCenter

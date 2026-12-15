@@ -13,6 +13,17 @@
     "chargeLimitPercent": null
   },
   "appearance": {
-    "accent": "7aa2f7"
+    "accent": "fab387",
+    "roundedCorners": true,
+    "blur": true
+  },
+  "dock": {
+    "enabled": true
+  },
+  "motion": {
+    "enabled": true
+  },
+  "windows": {
+    "titleBars": true
   }
 }

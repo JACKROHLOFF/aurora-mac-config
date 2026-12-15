@@ -1,0 +1,133 @@
+{
+  "theme": {
+    "colors": {
+      "base": "1e1e2e",
+      "mantle": "181825",
+      "crust": "11111b",
+      "surface": "313244",
+      "surfaceHigh": "45475a",
+      "text": "cdd6f4",
+      "subtext": "a6adc8",
+      "overlay": "6c7086",
+      "red": "f38ba8",
+      "yellow": "f9e2af",
+      "green": "a6e3a1",
+      "close": "ff5f57",
+      "minimize": "febc2e",
+      "zoom": "28c840"
+    },
+    "font": "Inter",
+    "fontMono": "JetBrains Mono",
+    "fontSize": 13,
+    "iconFont": "Symbols Nerd Font",
+    "radius": 12,
+    "radiusSmall": 8,
+    "space": { "xs": 4, "sm": 8, "md": 12, "lg": 16, "xl": 24 },
+    "edge": 8,
+    "barHeight": 37,
+    "control": 28,
+    "panelWidth": 320,
+    "cursor": { "theme": "macOS", "size": 24 },
+    "motion": {
+      "curve": "cubic-bezier(0.22, 1, 0.36, 1)",
+      "fast": "120ms",
+      "normal": "180ms",
+      "springs": {
+        "appear": [25, 0.84],
+        "spatial": [24, 1],
+        "glide": [20, 1],
+        "banner": [23, 0.88],
+        "hud": [30, 0.88],
+        "meter": [38, 1],
+        "dismiss": [36, 1]
+      }
+    }
+  },
+
+  "accents": {
+    "Blue": "7aa2f7",
+    "Purple": "cba6f7",
+    "Pink": "f5c2e7",
+    "Red": "f38ba8",
+    "Orange": "fab387",
+    "Yellow": "f9e2af",
+    "Green": "a6e3a1",
+    "Teal": "94e2d5",
+    "Graphite": "9399b2"
+  },
+
+  "settings": {
+    "display": {
+      "scale": 2,
+      "external": {}
+    },
+    "input": {
+      "keyboardLayout": "us",
+      "naturalScroll": true,
+      "tapToClick": true,
+      "pointerSpeed": 0,
+      "threeFingerSwipe": true
+    },
+    "lock": {
+      "enabled": true,
+      "afterMinutes": 5,
+      "beforeSleep": true
+    },
+    "battery": {
+      "chargeLimitPercent": null
+    },
+    "appearance": {
+      "accent": "7aa2f7",
+      "wallpaper": "poppies",
+      "blur": true,
+      "shadows": true,
+      "roundedCorners": true,
+      "colors": {
+        "outline": null,
+        "outlineEnd": null,
+        "outlineTurning": false,
+        "outlineWidth": 1,
+        "titleBar": null,
+        "menuBar": null,
+        "dock": null,
+        "panels": null
+      }
+    },
+    "motion": {
+      "enabled": true,
+      "speed": "normal"
+    },
+    "windows": {
+      "style": "overlapping",
+      "titleBars": true,
+      "gaps": "comfortable",
+      "focusFollowsMouse": true
+    },
+    "topBar": {
+      "showAppName": true,
+      "showDesktopDots": true,
+      "showBatteryPercent": true,
+      "showDate": true,
+      "clock24Hour": false,
+      "showSeconds": false
+    },
+    "dock": {
+      "enabled": true,
+      "autoHide": false,
+      "position": "bottom",
+      "iconSize": 44,
+      "pinned": [
+        "org.gnome.Nautilus",
+        "google-chrome",
+        "foot",
+        "dev.aurora.Settings"
+      ]
+    },
+    "controlCenter": {
+      "enabled": true
+    },
+    "launchpad": {
+      "hiddenApps": []
+    }
+  }
+}
