@@ -39,6 +39,11 @@ hl.monitor({
     scale    = tostring(S.display.scale),
 })
 
+-- Screens arranged in Settings → Displays, by name (such as "DP-1").
+for _, m in ipairs(D.external_monitors) do
+    hl.monitor(m)
+end
+
 -- Any other display: its best mode, placed automatically.
 hl.monitor({
     output   = "",
@@ -56,7 +61,9 @@ hl.monitor({
 -- settings.json; anything turned off there doesn't start.
 hl.on("hyprland.start", function ()
     hl.exec_cmd("aurora-desktop session")
-    hl.exec_cmd("aurora-launchpad --gapplication-service") -- waits in the background, so it opens instantly
+    -- App Library and Control Center wait in the background, so they open instantly.
+    hl.exec_cmd("aurora-launchpad --gapplication-service")
+    hl.exec_cmd("aurora-controlcenter --gapplication-service")
 end)
 
 
@@ -171,13 +178,16 @@ anim("specialWorkspace", 4,   "spring", "slidevert")
 --------------------
 
 -- Windows without their own title bar get one with Mac-style buttons on the
--- left: red closes, green fills the screen (click again to go back). Drag the
--- bar to move a floating window; double-click it to fill the screen.
+-- left: red closes, yellow minimizes to the Dock, green zooms (click again to
+-- go back). Drag the bar to move a window; double-click it to zoom.
 -- Settings → Desktop & Dock → Title bars turns them off.
+--
+-- Every button, in our bars and in apps' own bars (Chrome, Files), goes
+-- through `aurora-desktop window ...`, so they all behave the same way.
 pcall(hl.plugin.load, hyprbars_plugin)
 local has_bars = hl.plugin.hyprbars ~= nil -- false if the plugin couldn't load
 
-local fill_screen = [[hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = "maximized", action = "toggle" })']]
+local zoom = "aurora-desktop window zoom"
 
 if has_bars then
 hl.config({
@@ -195,29 +205,28 @@ hl.config({
             bar_button_padding    = 8,
             bar_part_of_window    = true,
             bar_precedence_over_border = true,
-            icon_on_hover         = true,
+            -- Symbols always show, so it's clear what each button does.
+            icon_on_hover         = false,
             -- Buttons go grey on windows you aren't using, as on macOS.
             inactive_button_color = theme.surface,
-            on_double_click       = fill_screen,
+            on_double_click       = zoom,
         },
     },
 })
 
-hl.plugin.hyprbars.add_button({
-    bg_color = theme.close,
-    fg_color = "rgb(4d0000)",
-    size     = 13,
-    icon     = "✕",
-    action   = "hyprctl dispatch 'hl.dsp.window.close()'",
-})
-
-hl.plugin.hyprbars.add_button({
-    bg_color = theme.zoom,
-    fg_color = "rgb(003d00)",
-    size     = 13,
-    icon     = "+",
-    action   = fill_screen,
-})
+-- Red, yellow, green, left to right.
+local function button(color, symbol_color, icon, action)
+    hl.plugin.hyprbars.add_button({
+        bg_color = color,
+        fg_color = symbol_color,
+        size     = 14,
+        icon     = icon,
+        action   = action,
+    })
+end
+button(theme.close,    "rgb(4d0000)", "×", "aurora-desktop window close")
+button(theme.minimize, "rgb(5a3e00)", "−", "aurora-desktop window minimize")
+button(theme.zoom,     "rgb(003d00)", "+", zoom)
 end
 
 
@@ -264,6 +273,8 @@ hl.bind(mod .. " + B",      hl.dsp.exec_cmd(browser))
 hl.bind(mod .. " + E",      hl.dsp.exec_cmd(files))
 hl.bind(mod .. " + comma",  hl.dsp.exec_cmd("aurora-settings"))
 hl.bind(mod .. " + Q",      hl.dsp.window.close())
+hl.bind(mod .. " + M",      hl.dsp.exec_cmd("aurora-desktop window minimize"))
+hl.bind(mod .. " + CTRL + F", hl.dsp.exec_cmd("aurora-desktop window zoom"))
 hl.bind(mod .. " + V",      hl.dsp.window.float({ action = "toggle" }))
 hl.bind(mod .. " + J",      hl.dsp.layout("togglesplit"))
 hl.bind(mod .. " + L",      hl.dsp.exec_cmd(lock))
@@ -313,12 +324,39 @@ hl.bind("XF86AudioPrev",  hl.dsp.exec_cmd("playerctl previous"),   { locked = tr
 ---- WINDOW RULES ------
 ------------------------
 
-hl.window_rule({
-    -- Ignore apps that ask to maximize themselves.
-    name  = "suppress-maximize-events",
-    match = { class = ".*" },
-    suppress_event = "maximize",
-})
+-- Window style (Settings → Desktop & Dock → Windows):
+--   overlapping: like macOS. Windows open centred at a comfortable size and
+--                overlap; zoom fills the space between the menu bar and Dock.
+--   tiled:       windows sit side by side; zoom gives a window its own desktop.
+-- ⌘V floats or tiles one window either way.
+if S.windows.style ~= "tiled" then
+    hl.window_rule({
+        name  = "overlapping-windows",
+        match = { class = ".*" },
+        float = true,
+    })
+    -- Only normal windows: dialogs that already float keep their own size.
+    hl.window_rule({
+        name   = "overlapping-window-size",
+        match  = { class = ".*", float = false },
+        size   = { "monitor_w*0.7", "monitor_h*0.75" },
+        center = true,
+    })
+end
+
+-- Apps asking to minimize (Chrome's yellow button) go to the Dock like ours.
+hl.on("window.minimize", function (w, minimized)
+    if w and minimized ~= false and minimized ~= 0 then
+        hl.exec_cmd("aurora-desktop window minimize " .. w.address)
+    end
+end)
+
+-- Clicking a minimized window in the Dock brings it back to this desktop.
+hl.on("window.active", function (w)
+    if w and w.workspace and w.workspace.name == "special:minimized" then
+        hl.exec_cmd("aurora-desktop window restore " .. w.address)
+    end
+end)
 
 hl.window_rule({
     -- Fix some dragging issues with XWayland.
@@ -334,7 +372,7 @@ hl.window_rule({
     no_focus = true,
 })
 
--- Apps that draw their own title bar (Chrome, Files, Settings, Launchpad)
+-- Apps that draw their own title bar (Chrome, Files, Settings)
 -- skip Hyprland's, so there's one bar, with the buttons on the left.
 if has_bars then
     hl.window_rule({
@@ -353,25 +391,33 @@ hl.window_rule({
     center = true,
 })
 
--- The old settings tools (now in Launchpad → System Utilities) float too.
+-- The battery limit's password prompt floats too.
 hl.window_rule({
-    name   = "float-settings-tools",
-    match  = { class = "^(com.saivert.pwvucontrol|nm-connection-editor|blueman-manager|nwg-displays|aurora-apply|aurora-touchid)$" },
+    name   = "float-helpers",
+    match  = { class = "^aurora-apply$" },
     float  = true,
     center = true,
 })
 
--- See-through surfaces (Control Center, Dock) blur what's behind them.
+-- See-through surfaces blur what's behind them.
 hl.layer_rule({
     name  = "blur-panels",
-    match = { namespace = "^(swaync-control-center|swaync-notification-window|nwg-dock)$" },
+    match = { namespace = "^(swaync-control-center|swaync-notification-window|nwg-dock|aurora-popup)$" },
     blur  = true,
     ignore_alpha = 0.3,
 })
 
--- The Control Center slides down from the menu bar.
+-- Aurora's popups (App Library, Control Center, the  menu) animate
+-- themselves, growing out of the icon or corner you clicked.
 hl.layer_rule({
-    name      = "control-center-motion",
+    name    = "aurora-popups-own-motion",
+    match   = { namespace = "^aurora-popup$" },
+    no_anim = true,
+})
+
+-- The notification list slides down from the menu bar.
+hl.layer_rule({
+    name      = "notification-list-motion",
     match     = { namespace = "^swaync-control-center$" },
     animation = "slide top",
 })

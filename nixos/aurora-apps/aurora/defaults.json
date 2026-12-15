@@ -13,12 +13,20 @@
       "yellow": "f9e2af",
       "green": "a6e3a1",
       "close": "ff5f57",
+      "minimize": "febc2e",
       "zoom": "28c840"
     },
-    "font": "Noto Sans",
+    "font": "Inter",
+    "fontMono": "JetBrains Mono",
+    "fontSize": 13,
     "iconFont": "Symbols Nerd Font",
     "radius": 12,
     "radiusSmall": 8,
+    "space": { "xs": 4, "sm": 8, "md": 12, "lg": 16, "xl": 24 },
+    "edge": 8,
+    "barHeight": 37,
+    "control": 28,
+    "panelWidth": 320,
     "cursor": { "theme": "Adwaita", "size": 24 },
     "motion": {
       "curve": "cubic-bezier(0.22, 1, 0.36, 1)",
@@ -41,7 +49,8 @@
 
   "settings": {
     "display": {
-      "scale": 2
+      "scale": 2,
+      "external": {}
     },
     "input": {
       "keyboardLayout": "us",
@@ -70,6 +79,7 @@
       "speed": "normal"
     },
     "windows": {
+      "style": "overlapping",
       "titleBars": true,
       "gaps": "comfortable",
       "focusFollowsMouse": true

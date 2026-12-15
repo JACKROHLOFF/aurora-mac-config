@@ -6,8 +6,10 @@ that change all the time (Wi-Fi, Bluetooth, volume, brightness) talk straight
 to the services that run them. When the window closes, changes to
 settings.json are committed to git so they can be undone.
 
-    aurora-settings [--page wifi|bluetooth|sound|displays|desktop|menubar|
+    aurora-settings [--page wifi|bluetooth|sound|displays|desktop|menubar|datetime|
                      appearance|motion|input|lock|notifications|battery|touchid|about]
+
+Everything happens inside this window: no page sends you to another app.
 """
 
 import os
@@ -18,65 +20,23 @@ import sys
 import threading
 from pathlib import Path
 
-import gi
-
-gi.require_version("Gtk", "4.0")
-gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
-
+from . import ui  # noqa: F401  (sets up GTK)
 from . import core  # noqa: E402
+
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
 APP_ID = "dev.aurora.Settings"
 
 
 # --- helpers -------------------------------------------------------------------
 
-def run(cmd, timeout=8):
-    try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout
-    except (OSError, subprocess.TimeoutExpired):
-        return ""
+from .core import ok, run, spawn  # noqa: E402
+from .ui import in_background  # noqa: E402
 
 
-def ok(cmd, timeout=20):
-    try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
-    except (OSError, subprocess.TimeoutExpired) as e:
-        return subprocess.CompletedProcess(cmd, 1, "", str(e))
-
-
-def spawn(cmd):
-    subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-
-def in_background(work, done):
-    """Run work() on a thread, then done(result) back on the GTK thread."""
-    def go():
-        result = work()
-        GLib.idle_add(lambda: (done(result), False)[1])
-    threading.Thread(target=go, daemon=True).start()
-
-
-def app_css(t):
-    """The look our own apps share: accent colour and macOS window buttons."""
+def settings_css(t):
     c = t["colors"]
-    return core.gtk_colors(t) + f"""
-:root {{
-  --accent-bg-color: #{c['accent']};
-  --accent-color: #{c['accent']};
-  --accent-fg-color: #{c['crust']};
-  --window-radius: {t['radius']}px;
-}}
-windowcontrols > button {{ min-width: 14px; min-height: 14px; padding: 0; margin: 0 4px; background: none; box-shadow: none; }}
-windowcontrols > button > image {{
-  min-width: 14px; min-height: 14px; padding: 0; border-radius: 99px;
-  color: transparent; -gtk-icon-size: 9px;
-  transition: color 120ms ease-out;
-}}
-windowcontrols > button.close > image {{ background: #{c['close']}; }}
-windowcontrols > button.maximize > image {{ background: #{c['zoom']}; }}
-windowcontrols > button.minimize > image {{ background: #febc2e; }}
-windowcontrols:hover > button > image {{ color: rgba(0, 0, 0, 0.55); }}
+    return f"""
 .swatch {{ min-width: 26px; min-height: 26px; border-radius: 99px; padding: 0; border: 2px solid transparent; }}
 .swatch:checked {{ border-color: @text; }}
 .wallpaper {{ border-radius: {t['radiusSmall']}px; padding: 3px; border: 2px solid transparent; background: none; }}
@@ -96,6 +56,7 @@ PAGES = [
     None,
     ("desktop", "Desktop & Dock", "user-desktop-symbolic"),
     ("menubar", "Menu Bar", "view-continuous-symbolic"),
+    ("datetime", "Date & Time", "preferences-system-time-symbolic"),
     ("appearance", "Appearance", "applications-graphics-symbolic"),
     ("motion", "Animations", "media-playlist-shuffle-symbolic"),
     ("notifications", "Notifications", "preferences-system-notifications-symbolic"),
@@ -180,6 +141,8 @@ class SettingsWindow(Adw.ApplicationWindow):
             self.built[pid] = page
             self.stack.add_named(page, pid)
         self.stack.set_visible_child_name(pid)
+        if pid == "bluetooth":
+            self._scan()
         self.content_page.set_title(next(e[1] for e in PAGES if e and e[0] == pid))
 
     def toast(self, text):
@@ -188,8 +151,11 @@ class SettingsWindow(Adw.ApplicationWindow):
     # -- settings.json bindings -------------------------------------------------------
 
     def change(self, key, value, label=None):
-        if core.get(self.s, key) == value:
-            return
+        try:
+            if core.get(self.s, key) == value:
+                return
+        except (KeyError, TypeError):
+            pass  # a new entry, such as a newly connected display
         core.set_value(key, value)
         self.s = core.load()
         self.changed.append(label or key)
@@ -226,12 +192,36 @@ class SettingsWindow(Adw.ApplicationWindow):
         group.add(row)
         return row
 
-    def link(self, group, title, cmd, subtitle=None, icon="adw-external-link-symbolic"):
+    def action(self, group, title, on_activate, subtitle=None, icon="go-next-symbolic"):
+        """A row that does something here, in this window."""
         row = Adw.ActionRow(title=title, subtitle=subtitle or "", activatable=True)
         row.add_suffix(Gtk.Image(icon_name=icon))
-        row.connect("activated", lambda *_: spawn(cmd))
+        row.connect("activated", lambda *_: on_activate())
         group.add(row)
         return row
+
+    def ask(self, heading, body, fields, answer, ok_label="OK"):
+        """A small dialog with text fields: fields = [(label, is_password)]."""
+        dialog = Adw.AlertDialog(heading=heading, body=body)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        entries = []
+        for label, secret in fields:
+            e = Gtk.PasswordEntry(show_peek_icon=True, activates_default=True, placeholder_text=label) if secret \
+                else Gtk.Entry(activates_default=True, placeholder_text=label)
+            box.append(e)
+            entries.append(e)
+        dialog.set_extra_child(box)
+        dialog.add_response("cancel", "Cancel")
+        dialog.add_response("ok", ok_label)
+        dialog.set_response_appearance("ok", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_default_response("ok")
+        dialog.connect("response", lambda _d, r: r == "ok" and answer(*[e.get_text() for e in entries]))
+        dialog.present(self)
+
+    def clear(self, group, rows):
+        for r in rows:
+            group.remove(r)
+        rows.clear()
 
     def slider(self, group, title, lo, hi, value, on_change, step=1, icon=None):
         row = Adw.ActionRow(title=title)
@@ -278,9 +268,16 @@ class SettingsWindow(Adw.ApplicationWindow):
             GLib.timeout_add(1500, lambda: (self._load_networks(), False)[1])
         power.connect("notify::active", toggled)
 
-        adv = self.group(page)
-        self.link(adv, "Network Settings…", ["nm-connection-editor"], "Saved networks, VPN, wired and advanced options")
+        other = self.group(page)
+        self.action(other, "Join Other Network…", self._join_hidden, "For networks that don't show their name",
+                    icon="list-add-symbolic")
+
+        self.details_group = self.group(page, "This Connection")
+        self.details_rows = []
+        self.saved_group = self.group(page, "Known Networks", "Networks this Mac joins on its own.")
+        self.saved_rows = []
         self._load_networks()
+        self._load_saved()
 
     def _load_networks(self, rescan=False):
         def work():
@@ -322,6 +319,73 @@ class SettingsWindow(Adw.ApplicationWindow):
                 self.wifi_rows.append(r)
         in_background(work, done)
 
+    def _load_saved(self):
+        def work():
+            saved = [l.rsplit(":", 1)[0].replace("\\:", ":") for l in
+                     run(["nmcli", "-t", "-f", "NAME,TYPE", "connection", "show"]).splitlines()
+                     if l.endswith(":802-11-wireless")]
+            dev = next((l.split(":")[0] for l in run(["nmcli", "-t", "-f", "DEVICE,TYPE", "device"]).splitlines()
+                        if l.split(":")[1:2] == ["wifi"]), None)
+            info = {}
+            if dev:
+                for l in run(["nmcli", "-t", "-f", "GENERAL.CONNECTION,IP4.ADDRESS,IP4.GATEWAY,IP4.DNS,GENERAL.HWADDR",
+                              "device", "show", dev]).splitlines():
+                    k, _, v = l.partition(":")
+                    info.setdefault(k.split("[")[0], v.replace("\\:", ":"))
+            return sorted(saved, key=str.lower), info
+
+        def done(result):
+            saved, info = result
+            self.clear(self.saved_group, self.saved_rows)
+            self.clear(self.details_group, self.details_rows)
+            for title, key in (("Network", "GENERAL.CONNECTION"), ("IP address", "IP4.ADDRESS"),
+                               ("Router", "IP4.GATEWAY"), ("DNS", "IP4.DNS"), ("Wi-Fi address", "GENERAL.HWADDR")):
+                if info.get(key):
+                    r = Adw.ActionRow(title=title, subtitle=info[key].split("/")[0], subtitle_selectable=True,
+                                      css_classes=["property"])
+                    self.details_group.add(r)
+                    self.details_rows.append(r)
+            self.details_group.set_visible(bool(self.details_rows))
+            for name in saved:
+                r = Adw.ActionRow(title=GLib.markup_escape_text(name))
+                forget = Gtk.Button(label="Forget", valign=Gtk.Align.CENTER, css_classes=["flat"])
+                forget.connect("clicked", lambda _b, n=name: self._forget(n))
+                r.add_suffix(forget)
+                self.saved_group.add(r)
+                self.saved_rows.append(r)
+            if not saved:
+                r = Adw.ActionRow(title="None yet")
+                self.saved_group.add(r)
+                self.saved_rows.append(r)
+        in_background(work, done)
+
+    def _forget(self, name):
+        dialog = Adw.AlertDialog(heading=f"Forget “{name}”?",
+                                 body="This Mac won't join it on its own any more, and you'll need the password again.")
+        dialog.add_response("cancel", "Cancel")
+        dialog.add_response("forget", "Forget")
+        dialog.set_response_appearance("forget", Adw.ResponseAppearance.DESTRUCTIVE)
+
+        def answer(_d, r):
+            if r == "forget":
+                in_background(lambda: ok(["nmcli", "connection", "delete", "id", name]),
+                              lambda _r: (self.toast(f"Forgot {name}"), self._load_saved(), self._load_networks()))
+        dialog.connect("response", answer)
+        dialog.present(self)
+
+    def _join_hidden(self):
+        def answer(ssid, password):
+            if not ssid.strip():
+                return
+            self.toast(f"Joining {ssid}…")
+            cmd = ["nmcli", "dev", "wifi", "connect", ssid.strip(), "hidden", "yes"] + \
+                (["password", password] if password else [])
+            in_background(lambda: ok(cmd, timeout=45),
+                          lambda res: (self.toast(f"Connected to {ssid}" if res.returncode == 0 else f"Couldn't join {ssid}"),
+                                       self._load_networks(), self._load_saved()))
+        self.ask("Join Other Network", "Type the network's exact name, and its password if it has one.",
+                 [("Network name", False), ("Password (if any)", True)], answer, "Join")
+
     def _join(self, ssid, secured, password=None):
         self.toast(f"Joining {ssid}…")
         cmd = ["nmcli", "dev", "wifi", "connect", ssid] + (["password", password] if password else [])
@@ -330,6 +394,7 @@ class SettingsWindow(Adw.ApplicationWindow):
             if res.returncode == 0:
                 self.toast(f"Connected to {ssid}")
                 self._load_networks()
+                self._load_saved()
             elif secured and password is None:
                 self._ask_password(ssid)
             else:
@@ -361,9 +426,15 @@ class SettingsWindow(Adw.ApplicationWindow):
             ok(["bluetoothctl", "power", "on" if row.get_active() else "off"])
             self._load_devices()
         power.connect("notify::active", toggled)
-        more = self.group(page)
-        self.link(more, "Add a Device…", ["blueman-manager"], "Pair headphones, keyboards, mice and more",
-                  icon="list-add-symbolic")
+
+        # New devices show up here while this page is open; click one to pair.
+        self.near_group = self.group(page, "Nearby Devices",
+                                     "Put headphones, a keyboard or a mouse in pairing mode and it appears here.")
+        spinner = Adw.Spinner(visible=False)
+        self.near_group.set_header_suffix(spinner)
+        self.near_spinner = spinner
+        self.near_rows = []
+        self.scanning = False
         self._load_devices()
 
     def _load_devices(self):
@@ -382,7 +453,7 @@ class SettingsWindow(Adw.ApplicationWindow):
                 self.bt_group.remove(r)
             self.bt_rows = []
             if not devices:
-                r = Adw.ActionRow(title="No devices yet", subtitle="Use “Add a Device…” to pair one")
+                r = Adw.ActionRow(title="No devices yet", subtitle="Pair one from Nearby Devices below")
                 self.bt_group.add(r)
                 self.bt_rows.append(r)
             for mac, name, connected, icon in devices:
@@ -391,10 +462,121 @@ class SettingsWindow(Adw.ApplicationWindow):
                 r.add_prefix(Gtk.Image(icon_name=f"{icon}-symbolic"))
                 action = "disconnect" if connected else "connect"
                 r.add_suffix(Gtk.Label(label="Disconnect" if connected else "Connect", css_classes=["dim-label"]))
+                forget = Gtk.Button(icon_name="user-trash-symbolic", valign=Gtk.Align.CENTER, css_classes=["flat"],
+                                    tooltip_text="Forget this device")
+                forget.connect("clicked", lambda _b, m=mac, n=name: self._bt_forget(m, n))
+                r.add_suffix(forget)
                 r.connect("activated", lambda _r, m=mac, a=action, n=name: self._bt(a, m, n))
                 self.bt_group.add(r)
                 self.bt_rows.append(r)
         in_background(work, done)
+
+    def _scan(self):
+        """Look for new devices for a few seconds, then list them."""
+        if self.scanning or not self.get_visible() or self.stack.get_visible_child_name() != "bluetooth":
+            return
+        self.scanning = True
+        self.near_spinner.set_visible(True)
+
+        def work():
+            run(["bluetoothctl", "--timeout", "8", "scan", "on"], timeout=12)
+            paired = {l.split(" ", 2)[1] for l in run(["bluetoothctl", "devices", "Paired"]).splitlines()
+                      if l.startswith("Device ")}
+            found = []
+            for line in run(["bluetoothctl", "devices"]).splitlines():
+                parts = line.split(" ", 2)
+                if len(parts) == 3 and parts[0] == "Device" and parts[1] not in paired:
+                    name = parts[2]
+                    if re.fullmatch(r"([0-9A-F]{2}-){5}[0-9A-F]{2}", name):
+                        continue  # no name: usually not something you'd pair
+                    info = run(["bluetoothctl", "info", parts[1]])
+                    found.append((parts[1], name, (re.search(r"Icon: (\S+)", info) or [None, "bluetooth"])[1]))
+            return found
+
+        def done(found):
+            self.scanning = False
+            self.near_spinner.set_visible(False)
+            self.clear(self.near_group, self.near_rows)
+            for mac, name, icon in found:
+                r = Adw.ActionRow(title=GLib.markup_escape_text(name), activatable=True)
+                r.add_prefix(Gtk.Image(icon_name=f"{icon}-symbolic"))
+                r.add_suffix(Gtk.Label(label="Pair", css_classes=["dim-label"]))
+                r.connect("activated", lambda _r, m=mac, n=name: self._pair(m, n))
+                self.near_group.add(r)
+                self.near_rows.append(r)
+            if not found:
+                r = Adw.ActionRow(title="Looking…", subtitle="Nothing new nearby yet")
+                self.near_group.add(r)
+                self.near_rows.append(r)
+            GLib.timeout_add_seconds(4, lambda: (self._scan(), False)[1])
+        in_background(work, done)
+
+    def _pair(self, mac, name):
+        """Pair, trust and connect, answering the device's questions here.
+
+        Keyboards show a code to type on them; others ask to confirm a code.
+        bluetoothctl runs as a helper we talk to line by line.
+        """
+        self.toast(f"Pairing with {name}…")
+        proc = subprocess.Popen(["bluetoothctl"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True, bufsize=1)
+
+        def send(line):
+            try:
+                proc.stdin.write(line + "\n")
+                proc.stdin.flush()
+            except (BrokenPipeError, ValueError):
+                pass
+
+        def show_code(text):
+            dialog = Adw.AlertDialog(heading=f"Pairing with {name}", body=text)
+            dialog.add_response("done", "OK")
+            dialog.present(self)
+            return dialog
+
+        def work():
+            send("agent KeyboardDisplay")
+            send("default-agent")
+            send(f"pair {mac}")
+            result, code_dialog = None, []
+            clean = lambda l: re.sub(r"\x1b\[[0-9;]*m|\r", "", l)
+            for raw in proc.stdout:
+                line = clean(raw)
+                if "Confirm passkey" in line or "Request confirmation" in line:
+                    send("yes")  # the code is shown on the other device too
+                m = re.search(r"Passkey: (\d+)|PIN code: (\d+)", line)
+                if m:
+                    code = m.group(1) or m.group(2)
+                    GLib.idle_add(lambda c=code: (code_dialog.append(show_code(
+                        f"Type {c} on {name}, then press Return.")), False)[1])
+                if "Pairing successful" in line:
+                    send(f"trust {mac}")
+                    send(f"connect {mac}")
+                if "Connection successful" in line or "Failed to connect" in line:
+                    result = True
+                    break
+                if "Failed to pair" in line or "not available" in line:
+                    result = False
+                    break
+            send("quit")
+            try:
+                proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+            for d in code_dialog:
+                GLib.idle_add(lambda d=d: (d.close(), False)[1])
+            return result
+
+        def done(result):
+            self.toast(f"{name} is paired" if result else f"Couldn't pair {name}. Is it in pairing mode?")
+            self._load_devices()
+
+        threading.Timer(60, lambda: proc.poll() is None and proc.kill()).start()
+        in_background(work, done)
+
+    def _bt_forget(self, mac, name):
+        in_background(lambda: ok(["bluetoothctl", "remove", mac]),
+                      lambda _r: (self.toast(f"Forgot {name}"), self._load_devices()))
 
     def _bt(self, action, mac, name):
         self.toast(f"{'Connecting to' if action == 'connect' else 'Disconnecting'} {name}…")
@@ -439,8 +621,25 @@ class SettingsWindow(Adw.ApplicationWindow):
             mute = Adw.SwitchRow(title="Mute", active=muted)
             mute.connect("notify::active", lambda r, _p, t=target: ok(["wpctl", "set-mute", t, "1" if r.get_active() else "0"]))
             g.add(mute)
-        more = self.group(page)
-        self.link(more, "Advanced Sound Settings…", ["pwvucontrol"], "Per-app volume and every device")
+        apps = self.group(page, "Apps", "Volume for each app that's playing sound right now.")
+        streams = self._streams()
+        if not streams:
+            apps.add(Adw.ActionRow(title="Nothing is playing"))
+        for sid, name in streams:
+            vol, _muted = self._volume(sid)
+            self.slider(apps, name, 0, 100, vol, lambda v, i=sid: ok(["wpctl", "set-volume", i, f"{v / 100:.2f}"]),
+                        icon="applications-multimedia-symbolic")
+
+    def _streams(self):
+        """Apps playing sound: [(id, name)] from the Streams part of `wpctl status`."""
+        audio = run(["wpctl", "status"]).split("Video")[0]
+        m = re.search(r"Streams:\n(.*?)(?:\n\s*\n|\Z)", audio, re.S)
+        found = []
+        for line in (m.group(1).splitlines() if m else []):
+            n = re.match(r"^[\s│]*(\d+)\.\s+(.+?)\s*$", line)
+            if n and not re.search(r"[<>]", line):
+                found.append((n.group(1), n.group(2)))
+        return found
 
     # -- Displays -------------------------------------------------------------------
 
@@ -453,8 +652,47 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.choice(g, "Size of text and windows", "display.scale",
                     [("More space (1×)", 1), ("1.25×", 1.25), ("1.5×", 1.5), ("1.6×", 1.6),
                      ("1.75×", 1.75), ("Default (2×)", 2)])
-        more = self.group(page, "Other Displays")
-        self.link(more, "Arrange Displays…", ["nwg-displays"], "Position, resolution and scale of external screens")
+        others = [m for m in core.hyprctl_json("monitors all") or [] if m["name"] != "eDP-1"]
+        if not others:
+            g = self.group(page, "Other Displays", "Connect a screen and its options appear here.")
+            return
+        for m in others:
+            name = m["name"]
+            saved = (self.s["display"].get("external") or {}).get(name, {})
+            title = " ".join(filter(None, [m.get("make"), m.get("model")])) or name
+            g = self.group(page, title, f"Connected to {name}")
+
+            def set_field(field, value, name=name):
+                current = dict((core.load()["display"].get("external") or {}).get(name, {}))
+                current[field] = value
+                self.change(f"display.external.{name}", current, "Displays")
+
+            places = [("Right of the Mac", "right"), ("Left of the Mac", "left"),
+                      ("Above the Mac", "above"), ("Below the Mac", "below")]
+            self._combo(g, "Position", places, saved.get("place", "right"), lambda v: set_field("place", v))
+            modes = []
+            for mode in m.get("availableModes", []):
+                res, _, hz = mode.partition("@")
+                label = f"{res.replace('x', ' × ')} at {float(hz.rstrip('Hz')):.0f} Hz"
+                if label not in [x[0] for x in modes]:
+                    modes.append((label, mode.replace("Hz", "")))
+            self._combo(g, "Resolution", [("Best for this screen", "preferred")] + modes,
+                        saved.get("mode", "preferred"), lambda v: set_field("mode", v))
+            self._combo(g, "Size of text and windows",
+                        [("Automatic", "auto"), ("1×", 1), ("1.25×", 1.25), ("1.5×", 1.5), ("2×", 2)],
+                        saved.get("scale", "auto"), lambda v: set_field("scale", v))
+            mirror = Adw.SwitchRow(title="Mirror the built-in display", active=bool(saved.get("mirror")))
+            mirror.connect("notify::active", lambda r, _p: set_field("mirror", r.get_active()))
+            g.add(mirror)
+
+    def _combo(self, group, title, options, current, on_change):
+        values = [o[1] for o in options]
+        row = Adw.ComboRow(title=title, model=Gtk.StringList.new([o[0] for o in options]))
+        if current in values:
+            row.set_selected(values.index(current))
+        row.connect("notify::selected", lambda r, _p: on_change(values[r.get_selected()]))
+        group.add(row)
+        return row
 
     # -- Desktop & Dock ---------------------------------------------------------------
 
@@ -466,7 +704,10 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.choice(d, "Size", "dock.iconSize", [("Small", 36), ("Medium", 44), ("Large", 56), ("Extra large", 68)])
 
         w = self.group(page, "Windows")
-        self.switch(w, "Title bars", "windows.titleBars", "Red and green buttons on top of every window")
+        self.choice(w, "Window style", "windows.style",
+                    [("Overlapping, like macOS", "overlapping"), ("Tiled, side by side", "tiled")],
+                    "Overlapping: zoom fills the screen. Tiled: zoom gives the window its own desktop.")
+        self.switch(w, "Title bars", "windows.titleBars", "Red, yellow and green buttons on top of every window")
         self.choice(w, "Space between windows", "windows.gaps",
                     [("None", "none"), ("Compact", "compact"), ("Comfortable", "comfortable")])
         self.switch(w, "Focus follows the pointer", "windows.focusFollowsMouse",
@@ -474,7 +715,7 @@ class SettingsWindow(Adw.ApplicationWindow):
 
         c = self.group(page, "Control Center")
         self.switch(c, "Control Center", "controlCenter.enabled",
-                    "Quick toggles, sliders and notifications from the top right of the menu bar")
+                    "Wi-Fi, Bluetooth, sound and brightness from the top right of the menu bar")
 
     # -- Menu Bar -------------------------------------------------------------------
 
@@ -483,7 +724,18 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.switch(g, "Name of the active app", "topBar.showAppName")
         self.switch(g, "Desktop dots", "topBar.showDesktopDots", "Only when you use more than one desktop")
         self.switch(g, "Battery percentage", "topBar.showBatteryPercent")
-        clock = self.group(page, "Clock")
+
+    # -- Date & Time ------------------------------------------------------------------
+
+    def page_datetime(self, page):
+        g = self.group(page, "Time Zone")
+        zone = run(["timedatectl", "show", "-p", "Timezone", "--value"]).strip() or "UTC"
+        g.add(Adw.ActionRow(title="Time zone", subtitle=zone.replace("_", " "), css_classes=["property"]))
+        auto = Adw.ActionRow(title="Set automatically", subtitle="From this Mac's location (Wi-Fi), so the clock "
+                             "changes when you travel")
+        auto.add_suffix(Gtk.Label(label="On", css_classes=["dim-label"]))
+        g.add(auto)
+        clock = self.group(page, "Clock in the Menu Bar")
         self.switch(clock, "Show the date", "topBar.showDate")
         self.switch(clock, "24-hour time", "topBar.clock24Hour")
         self.switch(clock, "Show seconds", "topBar.showSeconds")
@@ -603,7 +855,8 @@ class SettingsWindow(Adw.ApplicationWindow):
                      ("15 minutes", 15), ("30 minutes", 30), ("1 hour", 60)])
         self.switch(g, "Lock before sleep", "lock.beforeSleep")
         now = self.group(page)
-        self.link(now, "Lock Now", ["aurora-desktop", "lock"], "Or press ⌘ L", icon="system-lock-screen-symbolic")
+        self.action(now, "Lock Now", lambda: spawn(["aurora-desktop", "lock"]), "Or press ⌘ L",
+                    icon="system-lock-screen-symbolic")
 
     # -- Battery ----------------------------------------------------------------------
 
@@ -642,21 +895,68 @@ class SettingsWindow(Adw.ApplicationWindow):
         else:
             g.add(Adw.ActionRow(title="No fingerprints yet"))
         actions = self.group(page)
-        self.link(actions, "Add a Fingerprint…",
-                  ["foot", "--app-id=aurora-touchid", "-e", "sh", "-c",
-                   f"fprintd-enroll {shlex.quote(user)}; read -p 'Press Enter to close.' _"],
-                  "Touch the sensor several times when asked", icon="list-add-symbolic")
+        self.action(actions, "Add a Fingerprint…", lambda: self._enroll(user, page),
+                    "Touch the sensor several times when asked", icon="list-add-symbolic")
         if fingers:
             remove = Adw.ActionRow(title="Remove All Fingerprints", activatable=True, css_classes=["error"])
             remove.connect("activated", lambda *_: self._remove_fingers(user))
             actions.add(remove)
+
+    def _enroll(self, user, page):
+        """Add a fingerprint, showing fprintd-enroll's progress in a dialog."""
+        dialog = Adw.AlertDialog(heading="Add a Fingerprint", body="Touch the Touch ID sensor.")
+        bar = Gtk.ProgressBar(margin_top=8)
+        dialog.set_extra_child(bar)
+        dialog.add_response("cancel", "Cancel")
+        proc = subprocess.Popen(["fprintd-enroll", user], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True, bufsize=1)
+        dialog.connect("response", lambda _d, r: proc.poll() is None and proc.terminate())
+        dialog.present(self)
+        stages = {"n": 0}
+
+        def update(text, fraction=None):
+            dialog.set_body(text)
+            if fraction is not None:
+                bar.set_fraction(fraction)
+            return False
+
+        def work():
+            done_ok = False
+            for line in proc.stdout:
+                if "enroll-stage-passed" in line:
+                    stages["n"] += 1
+                    GLib.idle_add(update, f"Lift your finger and touch again ({stages['n']} so far).",
+                                  min(0.95, stages["n"] / 10))
+                elif "enroll-retry-scan" in line or "enroll-swipe-too-short" in line or "enroll-finger-not-centered" in line:
+                    GLib.idle_add(update, "Try again: rest your finger flat on the sensor.")
+                elif "enroll-completed" in line:
+                    done_ok = True
+                elif "enroll-duplicate" in line:
+                    GLib.idle_add(update, "That finger is already saved.")
+            proc.wait()
+            return done_ok
+
+        def finished(done_ok):
+            dialog.close()
+            self.toast("Fingerprint added" if done_ok else "No fingerprint added")
+            self._rebuild_page("touchid")
+        in_background(work, finished)
+
+    def _rebuild_page(self, pid):
+        old = self.built.pop(pid, None)
+        if old:
+            self.stack.remove(old)
+        self.show_page(pid)
+        if old is not None and self.stack.get_visible_child_name() != pid:
+            self.stack.set_visible_child_name(pid)
 
     def _remove_fingers(self, user):
         dialog = Adw.AlertDialog(heading="Remove all fingerprints?", body="You'll use your password until you add one again.")
         dialog.add_response("cancel", "Cancel")
         dialog.add_response("remove", "Remove")
         dialog.set_response_appearance("remove", Adw.ResponseAppearance.DESTRUCTIVE)
-        dialog.connect("response", lambda _d, r: r == "remove" and (ok(["fprintd-delete", user]), self.toast("Fingerprints removed")))
+        dialog.connect("response", lambda _d, r: r == "remove" and (ok(["fprintd-delete", user]), self.toast("Fingerprints removed"),
+                                                                     self._rebuild_page("touchid")))
         dialog.present(self)
 
     # -- About ---------------------------------------------------------------------------
@@ -680,8 +980,9 @@ class SettingsWindow(Adw.ApplicationWindow):
             r.add_css_class("property")
             g.add(r)
         files = self.group(page, "Your Settings File", "Every choice here lives in one file that AI agents can edit too.")
-        self.link(files, str(core.SETTINGS_PATH).replace(str(core.HOME), "~"),
-                  ["nautilus", "--select", str(core.SETTINGS_PATH)], icon="folder-open-symbolic")
+        self.action(files, str(core.SETTINGS_PATH).replace(str(core.HOME), "~"),
+                    lambda: spawn(["nautilus", "--select", str(core.SETTINGS_PATH)]), "Show in Files",
+                    icon="folder-open-symbolic")
 
     # -- closing --------------------------------------------------------------------
 
@@ -703,11 +1004,8 @@ class SettingsApp(Adw.Application):
 
     def do_startup(self):
         Adw.Application.do_startup(self)
-        Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_DARK)
-        provider = Gtk.CssProvider()
-        provider.load_from_string(app_css(core.theme()))
-        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), provider,
-                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        ui.start_app()
+        ui.install_css(settings_css(core.theme()))
 
     def do_command_line(self, cmdline):
         args = cmdline.get_arguments()[1:]

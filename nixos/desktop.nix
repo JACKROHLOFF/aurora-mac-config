@@ -61,7 +61,7 @@ in
   environment.etc."xdg/hypr/hyprland.lua".text = hyprlandHeader + builtins.readFile ./hyprland.lua;
 
   environment.systemPackages = with pkgs; [
-    aurora-apps # aurora-desktop, Settings, Launchpad
+    aurora-apps # aurora-desktop, Settings, Launchpad, Control Center
     google-chrome # web browser (the default)
     nautilus # Files
     foot # terminal
@@ -73,9 +73,6 @@ in
     fuzzel # quick app search (⌘⇧Space) and "are you sure?" prompts
     swaylock # lock screen
     swayidle # locks after inactivity and before sleep
-    networkmanagerapplet # nm-connection-editor (System Utilities)
-    pwvucontrol # advanced sound settings (System Utilities)
-    nwg-displays # display arrangement (System Utilities)
     brightnessctl # screen brightness
     playerctl # media keys
     grim # screenshots
@@ -112,11 +109,14 @@ in
         cursor-theme = theme.cursor.theme;
         cursor-size = lib.gvariant.mkInt32 theme.cursor.size;
         font-name = "${theme.font} 11";
+        monospace-font-name = "${theme.fontMono} 11";
+        font-hinting = "slight";
+        font-antialiasing = "grayscale";
         enable-animations = true;
       };
       # Apps that draw their own title bar (Chrome, Files, Settings) put
-      # close and fill-screen on the left, like macOS and Hyprland's bars.
-      settings."org/gnome/desktop/wm/preferences".button-layout = "close,maximize:";
+      # close, minimize and zoom on the left, like macOS and Hyprland's bars.
+      settings."org/gnome/desktop/wm/preferences".button-layout = "close,minimize,maximize:";
     }
   ];
 
@@ -128,7 +128,6 @@ in
   };
 
   services.gvfs.enable = true; # Trash, USB drives and network places in Files
-  services.blueman.enable = true; # Bluetooth pairing (System Utilities)
   services.upower.enable = true; # battery details in Settings
   security.pam.services.swaylock = { };
 
@@ -140,6 +139,8 @@ in
   };
 
   fonts.packages = with pkgs; [
+    inter # the desktop's font, close to Apple's San Francisco
+    jetbrains-mono # code and the terminal
     noto-fonts
     noto-fonts-color-emoji
     liberation_ttf # stands in for Arial, Times and Courier, so web pages keep their layout
@@ -149,11 +150,38 @@ in
   # Web pages and apps that ask for "a sans-serif font" get the same one as
   # the rest of the desktop.
   fonts.fontconfig.defaultFonts = {
-    sansSerif = [ theme.font ];
+    sansSerif = [ theme.font "Noto Sans" ];
     serif = [ "Noto Serif" ];
-    monospace = [ "Noto Sans Mono" ];
+    monospace = [ theme.fontMono "Noto Sans Mono" ];
     emoji = [ "Noto Color Emoji" ];
   };
+
+  # The Retina screen needs no hinting tricks: smooth, unhinted-looking text
+  # like macOS, without coloured fringes.
+  fonts.fontconfig.hinting.style = "slight";
+  fonts.fontconfig.subpixel.rgba = "none";
+
+  # Websites written for Macs ask for Apple's fonts by name. Without these
+  # rules they got odd stand-ins (Helvetica became "TeX Gyre Heros"). Arial
+  # keeps Liberation Sans, which has the same letter widths, so layouts hold.
+  fonts.fontconfig.localConf =
+    let
+      alias = names: font: lib.concatMapStrings (n: ''
+        <match target="pattern">
+          <test qual="any" name="family"><string>${n}</string></test>
+          <edit name="family" mode="assign" binding="strong"><string>${font}</string></edit>
+        </match>
+      '') names;
+    in
+    ''
+      <?xml version="1.0"?>
+      <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+      <fontconfig>
+      ${alias [ "system-ui" "-apple-system" "BlinkMacSystemFont" "Helvetica" "Helvetica Neue"
+                "SF Pro" "SF Pro Text" "SF Pro Display" ".AppleSystemUIFont" "Segoe UI" "Lucida Grande" ] theme.font}
+      ${alias [ "Menlo" "Monaco" "SF Mono" "Consolas" "ui-monospace" ] theme.fontMono}
+      </fontconfig>
+    '';
 
   # Start Hyprland after you log in on the first text screen. If it ever
   # fails, you land back at the text screen; the other text screens

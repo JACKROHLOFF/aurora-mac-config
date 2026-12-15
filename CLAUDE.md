@@ -10,7 +10,7 @@ This is the owner's NixOS configuration for a 16-inch MacBook Pro (M4 Pro, board
 - Nix installs things; **settings are applied at runtime**, without a rebuild:
   - `nixos/settings.json` holds the owner's choices (only what differs from the defaults).
   - `nixos/aurora-apps/aurora/defaults.json` lists every setting with its default, plus the shared theme.
-  - `aurora-desktop` (`nixos/aurora-apps/aurora/desktop.py` + `generate.py`) turns them into each part's config in `~/.local/state/aurora/` and starts, stops or restarts the parts: `bar` (waybar), `dock` (nwg-dock-hyprland), `notifications` (swaync, or mako when the Control Center is off), `wallpaper` (hyprpaper), `idle` (swayidle), and `hyprland` (reload).
+  - `aurora-desktop` (`nixos/aurora-apps/aurora/desktop.py` + `generate.py`) turns them into each part's config in `~/.local/state/aurora/` and starts, stops or restarts the parts: `bar` (waybar), `dock` (nwg-dock-hyprland), `notifications` (swaync for pop-ups and the list, or mako when the Control Center is off), `wallpaper` (hyprpaper), `idle` (swayidle), and `hyprland` (reload).
   - `hyprland.lua` runs `aurora-desktop generate hyprland` and `dofile`s `settings.lua` each time it loads.
   - Settings (`settings.py`) and `aurora-desktop set KEY VALUE` write settings.json and refresh only the parts named in `core.PARTS_FOR`.
 - To add a setting: add it with its default to `defaults.json`, use it in `generate.py` (or `hyprland.lua` via `S.*`), map its group in `core.PARTS_FOR`, add a control in `settings.py`, and list it in the README table.
@@ -19,19 +19,37 @@ This is the owner's NixOS configuration for a 16-inch MacBook Pro (M4 Pro, board
 
 ## One system, not separate parts
 
-- Colours, rounding, fonts, cursor and motion live in `defaults.json` → `theme`. Every part takes them from there: Hyprland through the `theme` Lua table, GTK stylesheets through `core.gtk_colors` (`@accent`, `@base`...), our own apps through `settings.app_css` (accent, Mac window buttons). Don't hard-code a colour in one part.
-- Motion: Hyprland uses the springs in `hyprland.lua` (`spring`, `glide`), scaled by Settings → Animations; Launchpad uses an `Adw.SpringAnimation`; CSS uses `theme.motion.curve`. Keep animations few and light.
-- Apps that draw their own title bar (Chrome, Files, `dev.aurora.*`) skip Hyprland's (hyprbars `no_bar` rule) and put their buttons on the left (dconf `button-layout`).
+- Colours, spacing, rounding, fonts, cursor and motion live in `defaults.json` → `theme`. Every part takes them from there: Hyprland through the `theme` Lua table, GTK stylesheets through `core.gtk_colors` (`@accent`, `@base`...), our own apps through `ui.base_css` (accent, Mac window buttons, popup cards). Don't hard-code a colour or a size in one part.
+- Motion: Hyprland uses the springs in `hyprland.lua` (`spring`, `glide`), scaled by Settings → Animations; our apps use `ui.spring(settings)`, scaled the same way; CSS uses `theme.motion.curve`. Keep animations few and light.
 - `hyprctl` reads `-c` and `-s` inside a quoted argument as its own flags. To start something with arguments, use `hl.exec_cmd` in Lua or `setsid -f` from a script, not `hyprctl dispatch`.
 - `pkill -f PATTERN` also matches the shell running it if the pattern appears in its own command line. Use a pattern like `[.]name-wrapped`.
+
+## Layout rules
+
+So that edges line up and nothing overlaps by accident:
+
+- Sizes come only from `theme.space` (`xs` 4, `sm` 8, `md` 12, `lg` 16, `xl` 24), `theme.edge` (8), `theme.barHeight` (37), `theme.control` (28: menu rows, bar pills, small buttons) and `theme.panelWidth` (320). Don't use other pixel values.
+- Everything floating sits `edge` from the screen's sides and from the menu bar: windows (`gaps_out`), the Dock, Control Center, the notification list and pop-ups, the first and last menu-bar items. So the menu bar's last item, Control Center and notifications share one right edge.
+- Nested corners: an inner radius is the outer radius minus the padding between them (`radius - space.xs`).
+- Popups (App Library, Control Center, the  menu) are `popup.Popup`: a transparent full-screen layer (namespace `aurora-popup`, gtk4-layer-shell) with one card that grows out of an anchor point along a curve. Use it for any new popup; give it the point you clicked (`popup.bar_corner()`, `popup.bar_logo()`, `popup.dock_launcher()`).
+
+## Windows
+
+- `windows.style`: `overlapping` floats every window (centred, 70% × 75% of the screen; dialogs keep their size); `tiled` uses dwindle.
+- All window buttons (hyprbars, and apps' own through dconf `button-layout` `close,minimize,maximize:`) go through `aurora-desktop window close|minimize|zoom`. Minimized windows wait on the special desktop `minimized`; `hyprland.lua` brings one back when it's focused (from the Dock). Zoom maximizes a floating window, and moves a tiled one to a free desktop (remembered in `~/.local/state/aurora/zoomed.json`).
+- Apps that draw their own title bar (Chrome, Files, `dev.aurora.*`) skip Hyprland's (hyprbars `no_bar` rule) and put their buttons on the left (dconf `button-layout`).
 
 ## Versions that matter
 
 - NixOS packages are pinned by Aurora's flake (nixpkgs `1d060086d60c`, November 2026). Check option and package names against that revision, not current nixpkgs.
 - Hyprland is 0.57, and its config is **Lua** (`hyprland.lua`, `hl.*` calls). The old `hyprland.conf` syntax doesn't work. Reference: the `example/hyprland.lua` file in the Hyprland v0.57.1 source, `share/hypr/stubs/hl.meta.lua` in the Hyprland package, and https://wiki.hypr.land/configuring/. `hyprctl eval '<lua>'` tries a change live and reports unknown keys; `Hyprland --verify-config --config FILE` checks a whole file (it doesn't load plugins, so hyprbars code is guarded by `has_bars`).
 - Hyprland uses `/etc/xdg/hypr/hyprland.lua` only while `~/.config/hypr/hyprland.lua` doesn't exist. Don't create the user file unless the owner wants to leave this repository's config.
-- swaync 0.12: toggle buttons get the `.active` CSS class (not `:checked`); its commands run more reliably as plain `aurora-desktop …` calls than as quoted `sh -c` strings.
-- Aurora ships its own `aurora-*` commands; ours are `aurora-desktop`, `aurora-settings` and `aurora-launchpad`. Check for a clash before adding another.
+- swaync 0.12 is only notifications now (pop-ups, and the list from the clock); Control Center is ours (`controlcenter.py`).
+- Aurora ships its own `aurora-*` commands; ours are `aurora-desktop`, `aurora-settings`, `aurora-launchpad` and `aurora-controlcenter`. Check for a clash before adding another.
+- The apps' wrapper sets `LD_PRELOAD` to gtk4-layer-shell (it must load before Wayland). `core.py` removes it from the environment at once, so programs we start (the Dock, apps) don't inherit it; the Dock breaks if they do.
+- A value in the user's own dconf hides the system default from `desktop.nix`, so `generate.gtk_accent` also writes the accent and button layout with `dconf write`.
+- Fonts: the theme font is Inter. `desktop.nix` maps Apple and web system fonts (Helvetica, system-ui, SF Pro, -apple-system) to it, Menlo and SF Mono to JetBrains Mono, and leaves Arial on Liberation Sans so page layouts hold. Check with `fc-match Helvetica`.
+- Settings never opens another app for a setting: Wi-Fi, Bluetooth pairing (a `bluetoothctl` helper process), per-app volume (`wpctl`), external displays (`display.external` → `hl.monitor`) and fingerprints (`fprintd-enroll`) are all inside it.
 
 ## Aurora specifics
 

@@ -9,7 +9,13 @@ agents all edit that same file.
 import copy
 import json
 import os
+import subprocess
 from pathlib import Path
+
+# Our apps' wrapper preloads gtk4-layer-shell for Aurora's popups. Nothing we
+# start (the Dock, apps from the App Library) should inherit it: the Dock
+# turns into a normal window if it does.
+os.environ.pop("LD_PRELOAD", None)
 
 HOME = Path.home()
 REPO = Path(os.environ.get("AURORA_MAC_CONFIG_DIR", HOME / "aurora-mac-config"))
@@ -95,6 +101,42 @@ def theme(settings=None):
 def gtk_colors(t):
     """GTK CSS colour names (@accent, @base...) for every stylesheet."""
     return "".join(f"@define-color {k} #{v};\n" for k, v in t["colors"].items())
+
+
+def px(t, name):
+    """A size from the theme's layout scale: "md" -> 12, "edge" -> 8."""
+    return t["space"][name] if name in t["space"] else t[name]
+
+
+# --- talking to system services --------------------------------------------------
+# Settings and Control Center both use these, so they behave the same way.
+
+def run(cmd, timeout=8):
+    """A command's output, or "" if it failed."""
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def ok(cmd, timeout=20):
+    """Run a command and return the finished process (returncode, stdout, stderr)."""
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return subprocess.CompletedProcess(cmd, 1, "", str(e))
+
+
+def spawn(cmd):
+    """Start a program and forget about it."""
+    subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def hyprctl_json(what):
+    try:
+        return json.loads(run(["hyprctl", *what.split(), "-j"]) or "null")
+    except json.JSONDecodeError:
+        return None
 
 
 # Which parts of the desktop each group of settings touches, so a change

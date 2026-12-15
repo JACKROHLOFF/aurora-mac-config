@@ -2,18 +2,20 @@
 #
 #   aurora-desktop   starts, stops and refreshes the desktop's parts from settings.json
 #   aurora-settings  the Settings app
-#   aurora-launchpad the Launchpad app grid
+#   aurora-launchpad      the App Library, popping up from the Dock
+#   aurora-controlcenter  Control Center and the  menu, popping out of the menu bar
 {
   lib,
   python3Packages,
   wrapGAppsHook4,
   gobject-introspection,
   gtk4,
+  gtk4-layer-shell,
   libadwaita,
 }:
 python3Packages.buildPythonApplication {
   pname = "aurora-apps";
-  version = "0.2.0";
+  version = "0.3.0";
   pyproject = true;
   src = ./.;
 
@@ -26,6 +28,7 @@ python3Packages.buildPythonApplication {
   ];
   buildInputs = [
     gtk4
+    gtk4-layer-shell
     libadwaita
   ];
 
@@ -33,6 +36,9 @@ python3Packages.buildPythonApplication {
   dontWrapGApps = true;
   preFixup = ''
     makeWrapperArgs+=("''${gappsWrapperArgs[@]}")
+    # Popups are layer-shell surfaces; the library has to load before Wayland
+    # does. ui.py removes it again so apps opened from here don't inherit it.
+    makeWrapperArgs+=(--set LD_PRELOAD "${gtk4-layer-shell}/lib/libgtk4-layer-shell.so")
   '';
 
   postInstall = ''

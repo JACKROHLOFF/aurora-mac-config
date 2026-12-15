@@ -17,6 +17,11 @@ in
     }
   ];
 
+  # The clock follows where the Mac is: the time zone is set from Wi-Fi
+  # location (geoclue) and changes on its own when you travel.
+  services.automatic-timezoned.enable = true;
+  time.timeZone = lib.mkForce null;
+
   # Stop charging at the limit to keep the battery healthy. null means no limit.
   services.udev.extraRules = lib.mkIf (limit != null) ''
     ACTION=="add|change", SUBSYSTEM=="power_supply", KERNEL=="macsmc-battery", ATTR{charge_control_end_threshold}="${toString limit}"

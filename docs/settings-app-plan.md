@@ -11,21 +11,24 @@ Things that change all the time stay out of `settings.json`; Settings talks to t
 | Area | Service |
 |---|---|
 | Wi-Fi networks | `nmcli` |
-| Bluetooth devices | `bluetoothctl` (pairing new devices: Bluetooth Manager) |
-| Volume, devices | `wpctl` |
+| Bluetooth devices and pairing | `bluetoothctl` |
+| Volume, devices, per-app volume | `wpctl` |
 | Brightness | `brightnessctl` |
+| External displays | `hyprctl monitors all` (choices saved in `display.external`) |
+| Wi-Fi details, known networks | `nmcli` |
+| Time zone | `timedatectl` (set automatically by `automatic-timezoned`) |
 | Battery details | `upower` |
 | Touch ID | `fprintd-list`, `fprintd-enroll`, `fprintd-delete` |
 | Do Not Disturb | `swaync-client` |
 
 ## Pages
 
-Wi-Fi, Bluetooth, Sound, Displays, Desktop & Dock, Menu Bar, Appearance, Animations, Notifications, Keyboard & Trackpad, Lock Screen, Battery, Touch ID, About. `aurora-settings --page NAME` opens one directly.
+Wi-Fi, Bluetooth, Sound, Displays, Desktop & Dock, Menu Bar, Date & Time, Appearance, Animations, Notifications, Keyboard & Trackpad, Lock Screen, Battery, Touch ID, About. `aurora-settings --page NAME` opens one directly.
 
 ## Next ideas
 
-- Pair new Bluetooth devices inside Settings instead of Bluetooth Manager.
-- Arrange external displays inside Settings instead of nwg-displays.
+Settings never sends you to another app: the old helpers (Network Connections, Bluetooth Manager, pwvucontrol, nwg-displays) are gone.
+
 - Edit the Dock's pinned apps by dragging.
 - A light appearance (a second palette in `defaults.json`).
 - Power modes, once Aurora exposes them.

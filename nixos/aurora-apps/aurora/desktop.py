@@ -7,7 +7,9 @@
     aurora-desktop generate         only rewrite the config files
     aurora-desktop start|stop PART  start or stop one part
     aurora-desktop panel            open or close the Control Center
-    aurora-desktop status|switch wifi|bluetooth|dnd   (used by the Control Center)
+    aurora-desktop window close|minimize|zoom [ADDRESS]
+                                    the red, yellow and green window buttons
+    aurora-desktop status|switch wifi|bluetooth|dnd
     aurora-desktop lock             lock the screen
     aurora-desktop power restart|shutdown|logout
 
@@ -42,7 +44,7 @@ def _command(part, s):
     if part == "wallpaper":
         return ["hyprpaper", "--config", str(st / "hyprpaper.conf")]
     if part == "dock":
-        return ["nwg-dock-hyprland", *generate.dock_args(s)] if s["dock"]["enabled"] else None
+        return ["nwg-dock-hyprland", *generate.dock_args(s, core.theme(s))] if s["dock"]["enabled"] else None
     if part == "notifications":
         if s["controlCenter"]["enabled"]:
             return ["swaync", "--config", str(st / "swaync/config.json"), "--style", str(st / "swaync/style.css")]
@@ -165,6 +167,77 @@ def _status(what):
     raise SystemExit("Usage: aurora-desktop status|switch wifi|bluetooth|dnd")
 
 
+# --- window buttons ----------------------------------------------------------------
+#
+# Red, yellow and green, in our title bars and in apps' own (Chrome, Files),
+# all come here so they behave the same way:
+#   close     closes the window.
+#   minimize  hides it in the Dock (the special "minimized" desktop); clicking
+#             it in the Dock brings it back (hyprland.lua calls `restore`).
+#   zoom      an overlapping window fills the space between the menu bar and
+#             the Dock; a tiled window moves to a desktop of its own, so its
+#             neighbours aren't hidden behind it. Zoom again to go back.
+
+ZOOMED = core.STATE / "zoomed.json"
+
+
+def _dispatch(lua):
+    subprocess.run(["hyprctl", "dispatch", lua], check=False, stdout=subprocess.DEVNULL)
+
+
+def _window(address=None):
+    clients = core.hyprctl_json("clients") or []
+    if address:
+        return next((c for c in clients if c["address"] == address), None)
+    active = core.hyprctl_json("activewindow") or {}
+    return active if active.get("address") else None
+
+
+def _zoomed():
+    try:
+        return json.loads(ZOOMED.read_text())
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def window(action, address=None):
+    w = _window(address)
+    if not w:
+        return
+    a = f"address:{w['address']}"
+    if action == "close":
+        _dispatch(f"hl.dsp.window.close({{ window = '{a}' }})")
+    elif action == "minimize":
+        _dispatch(f"hl.dsp.window.move({{ workspace = 'special:minimized', window = '{a}', follow = false }})")
+    elif action == "restore":
+        here = (core.hyprctl_json("activeworkspace") or {}).get("id", 1)
+        _dispatch(f"hl.dsp.window.move({{ workspace = {here}, window = '{a}' }})")
+        for m in core.hyprctl_json("monitors") or []:
+            if m.get("specialWorkspace", {}).get("name") == "special:minimized":
+                _dispatch("hl.dsp.workspace.toggle_special('minimized')")
+        _dispatch(f"hl.dsp.focus({{ window = '{a}' }})")
+    elif action == "zoom":
+        zoomed = _zoomed()
+        if w["floating"]:
+            _dispatch(f"hl.dsp.window.fullscreen({{ mode = 'maximized', action = 'toggle', window = '{a}' }})")
+        elif w["address"] in zoomed:
+            # Back to the desktop it came from, beside its neighbours.
+            back = zoomed.pop(w["address"])
+            _dispatch(f"hl.dsp.window.fullscreen({{ mode = 'maximized', action = 'unset', window = '{a}' }})")
+            _dispatch(f"hl.dsp.window.move({{ workspace = {back}, window = '{a}' }})")
+        else:
+            used = {ws["id"] for ws in core.hyprctl_json("workspaces") or [] if ws["id"] > 0}
+            free = next(i for i in range(1, 100) if i not in used)
+            zoomed[w["address"]] = w["workspace"]["id"]
+            _dispatch(f"hl.dsp.window.move({{ workspace = {free}, window = '{a}' }})")
+            _dispatch(f"hl.dsp.window.fullscreen({{ mode = 'maximized', action = 'set', window = '{a}' }})")
+        live = {c["address"] for c in core.hyprctl_json("clients") or []}
+        ZOOMED.parent.mkdir(parents=True, exist_ok=True)
+        ZOOMED.write_text(json.dumps({k: v for k, v in zoomed.items() if k in live}))
+    else:
+        raise SystemExit("Usage: aurora-desktop window close|minimize|zoom [ADDRESS]")
+
+
 def _switch(what, on):
     if what == "wifi":
         subprocess.run(["nmcli", "radio", "wifi", "on" if on else "off"], check=False)
@@ -222,9 +295,11 @@ def main(argv=None):
         print(json.dumps(core.get(s, args[0]) if args else s, indent=2))
     elif cmd == "panel":
         if core.load()["controlCenter"]["enabled"]:
-            subprocess.run(["swaync-client", "-t", "-sw"], check=False)
+            subprocess.Popen(["aurora-controlcenter"], start_new_session=True)
         else:
             subprocess.Popen(["aurora-settings"], start_new_session=True)
+    elif cmd == "window":
+        window(args[0] if args else "", args[1] if len(args) > 1 else None)
     elif cmd == "status":
         print("true" if _status(args[0] if args else "") else "false")
     elif cmd == "switch":
@@ -233,7 +308,6 @@ def main(argv=None):
         on = state == "true" if state is not None else not _status(what)
         _switch(what, on)
     elif cmd == "settings":
-        subprocess.run(["swaync-client", "-cp", "-sw"], check=False, stdout=subprocess.DEVNULL)
         subprocess.Popen(["aurora-settings", *args], start_new_session=True)
     elif cmd == "lock":
         os.execvp("swaylock", ["swaylock", "-f", "-c", core.theme()["colors"]["base"]])
