@@ -8,6 +8,7 @@
     ./unfree.nix
     ./claude-code.nix
     ./claude-desktop.nix
+    ./codex-desktop.nix
     ./desktop.nix
     ./mac.nix
   ];

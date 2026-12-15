@@ -6,6 +6,7 @@
     "apple_cursor" # the Mac pointer: drawn after Apple's, so its licence isn't fully free
     "claude-code"
     "claude-desktop"
+    "codex-desktop"
     "google-chrome"
   ];
 }
