@@ -15,7 +15,13 @@
   "appearance": {
     "accent": "fab387",
     "roundedCorners": true,
-    "blur": true
+    "blur": true,
+    "colors": {
+      "titleBar": "ffbe6f",
+      "menuBar": null,
+      "dock": null,
+      "outlineEnd": null
+    }
   },
   "dock": {
     "enabled": true
