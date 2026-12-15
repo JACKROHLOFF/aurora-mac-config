@@ -169,9 +169,11 @@ def power(action):
     if action not in labels:
         raise SystemExit("Usage: aurora-desktop power restart|shutdown|logout")
     ask, yes, run = labels[action]
+    # The  menu is still closing as this opens, which takes the keyboard from
+    # it for a moment: fuzzel would otherwise quit at once, answering nothing.
     pick = subprocess.run(
         ["fuzzel", "--config", str(core.STATE / "fuzzel.ini"), "--dmenu", "--lines", "2", "--width", "18",
-         "--prompt", ask + "  "],
+         "--no-exit-on-keyboard-focus-loss", "--prompt", ask + "  "],
         input=f"{yes}\nCancel\n", capture_output=True, text=True).stdout.strip()
     if pick == yes:
         os.execvp(run[0], run)
