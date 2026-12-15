@@ -138,6 +138,11 @@ in
   services.upower.enable = true; # battery details in Settings
   security.pam.services.swaylock = { };
 
+  # A password keyring, so apps (Claude, Chrome, VS Code…) stay signed in.
+  # It opens with your login password when you log in.
+  services.gnome.gnome-keyring.enable = true;
+  security.pam.services.login.enableGnomeKeyring = true;
+
   # File open and save dialogs, for Chrome and other apps.
   xdg.portal.extraPortals = [ pkgs.xdg-desktop-portal-gtk ];
   xdg.portal.config.hyprland = {

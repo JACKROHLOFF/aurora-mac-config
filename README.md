@@ -31,7 +31,7 @@ Later changes refresh the desktop on their own. Full walkthrough: [docs/DAY-ONE.
 - **Windows** with red (close), yellow (minimize to the Dock) and green (zoom) buttons on one title bar, the same in every app (Chrome and Files use ours, because Hyprland ignores an app's own minimize button). Choose how windows behave in Settings → Desktop & Dock: **overlapping** like macOS (every window floats and can be dragged by its title bar; zoom fills the space between the menu bar and the Dock without going full screen, click again to go back), or **tiled** side by side (zoom gives the window its own desktop, so nothing hides behind it).
 - **The clock follows your location**: the time zone is set from Wi-Fi location and changes when you travel.
 - **One look**: the same colours, spacing, rounding, font (Inter) and motion everywhere. Windows and desktops move on springs; popups grow out of what you clicked.
-- **Apps:** Chrome (the default browser), Files, Terminal, Claude Code.
+- **Apps:** Chrome (the default browser), Files, Terminal, Claude Code, and the Claude desktop app (chat, Cowork and Claude Code in a window). A password keyring keeps apps signed in.
 
 ## Turning things on and off
 
@@ -98,8 +98,9 @@ The same as on a Mac: ⌘ is Command (Super), ⌥ Option, ⌃ Control, ⇧ Shift
 | `nixos/hyprland.lua` | Hyprland's config: displays, motion, title bars, keys, trackpad, window rules. Reads your settings each time it loads. |
 | `nixos/desktop.nix` | Installs Hyprland, the apps, wallpapers, fonts (and which font websites get for Apple's) and app themes. |
 | `nixos/default.nix` | Entry point; imports the others. |
-| `nixos/unfree.nix` | The apps that aren't open source and are allowed in (Claude Code, Chrome). |
+| `nixos/unfree.nix` | The apps that aren't open source and are allowed in (Claude Code, the Claude app, Chrome). |
 | `nixos/claude-code.nix` | Claude Code. |
+| `nixos/claude-desktop.nix`, `claude-desktop-package.nix` | The Claude desktop app, unpacked from Anthropic's official arm64 .deb (update instructions inside). |
 | `nixos/mac.nix` | Battery charge limit, and the time zone following your location. |
 | `setup.sh` | The one-line setup: downloads or updates this repository, then runs `apply.sh`. |
 | `apply.sh` | Puts the config in place, rebuilds, and refreshes the desktop. |
