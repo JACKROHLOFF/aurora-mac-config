@@ -32,7 +32,7 @@ Later changes refresh the desktop on their own. Full walkthrough: [docs/DAY-ONE.
 - **The clock follows your location**: the time zone is set from Wi-Fi location and changes when you travel.
 - **One look**: the same colours, spacing, rounding, font (Inter) and motion everywhere. Windows and desktops move on springs; popups grow out of what you clicked.
 - **Apps:** Chrome (the default browser), Files, Terminal, Image Viewer (pictures), Celluloid (videos and music), Text Editor, Claude Code, and the Claude desktop app (chat, Cowork and Claude Code in a window). A password keyring keeps apps signed in.
-- **Aurora Focus Stereo**: an optional output in Settings → Sound and the Sound menu. It softens muddy low mids and blends the speakers slightly, never louder than the speakers alone. Pick the speakers or headphones directly to hear the sound untouched.
+- **Focus Stereo**: an optional output in Settings → Sound and the Sound menu. It softens muddy low mids and blends the speakers slightly, never louder than the speakers alone. Pick the speakers or headphones directly to hear the sound untouched.
 
 ## Turning things on and off
 
@@ -49,7 +49,7 @@ Every choice lives in `nixos/settings.json`, and you can change it in three ways
 | `controlCenter.enabled` | Control Center, the menu-bar menus and Aurora's notifications (off: plain notifications) | on |
 | `windows.style` | `overlapping` (like macOS) or `tiled` (side by side) | overlapping |
 | `windows.titleBars`, `windows.gaps`, `windows.focusFollowsMouse` | Title bars, space between windows (`none`/`compact`/`comfortable`), focus follows the pointer | on, comfortable, on |
-| `appearance.accent`, `wallpaper`, `blur`, `shadows`, `roundedCorners` | The look | blue, poppies, on, on, on |
+| `appearance.accent`, `wallpaper`, `blur`, `shadows`, `roundedCorners` | The look | blue, superbloom, on, on, on |
 | `appearance.colors.outline`, `outlineEnd`, `outlineTurning`, `outlineWidth` | The window outline: its colour, a second colour for a gradient, whether the gradient slowly turns, thickness 1–3 | the accent, none, off, 1 |
 | `appearance.colors.titleBar`, `menuBar`, `dock`, `panels` | Backgrounds of title bars, the menu bar, the Dock, and menus / Control Center / notifications | the theme's (empty = automatic) |
 | `motion.enabled`, `motion.speed` | Animations, and their speed (`slow`/`normal`/`fast`) | on, normal |
@@ -102,7 +102,7 @@ The same as on a Mac: ⌘ is Command (Super), ⌥ Option, ⌃ Control, ⇧ Shift
 | `nixos/aurora-apps/` | Aurora's own pieces, in Python with GTK 4: `aurora-desktop` (runs the desktop's parts from settings.json, and the window buttons), Settings, App Library (`launchpad.py`) and Control Center (`controlcenter.py`, also the  menu and the Wi-Fi, Bluetooth and Sound menus; `notifications.py` makes it the notification service), which share `ui.py` (look and motion) and `popup.py` (cards that grow out of what you clicked). |
 | `nixos/hyprland.lua` | Hyprland's config: displays, motion, title bars, keys, trackpad, window rules. Reads your settings each time it loads. |
 | `nixos/desktop.nix` | Installs Hyprland, the apps, wallpapers, fonts (and which font websites get for Apple's) and app themes. |
-| `nixos/aurora-stereo.json` | The Aurora Focus Stereo sound filter (PipeWire), loaded by `desktop.nix`. |
+| `nixos/aurora-stereo.json` | The Focus Stereo sound filter (PipeWire), loaded by `desktop.nix`. |
 | `nixos/default.nix` | Entry point; imports the others. |
 | `nixos/unfree.nix` | The apps that aren't open source and are allowed in (Claude Code, the Claude app, Chrome). |
 | `nixos/claude-code.nix` | Claude Code. |
