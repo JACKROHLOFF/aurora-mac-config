@@ -78,6 +78,7 @@ The same as on a Mac: ⌘ is Command (Super), ⌥ Option, ⌃ Control, ⇧ Shift
 | ⌘ ← / → / ↑ / ↓ | Start or end of the line / of the document (add ⇧ to select) |
 | ⌥ ← / →, ⌥ ⌫, ⌘ ⌫ | A word at a time (add ⇧ to select); delete a word; delete to the start of the line |
 | ⌘ K | Clear the Terminal |
+| ⌘ C / ⌘ V / ⌘ X in the Claude app | Copy, paste and cut in its chat and in its Terminal panel too (sent as Ctrl + Insert, Shift + Insert, Shift + Delete, so a terminal never gets ^C) |
 | ⌘ W | Close the tab or window |
 | ⌘ Q | Quit the app (all its windows) |
 | ⌘ H, ⌥ ⌘ H | Hide the app; hide the others |

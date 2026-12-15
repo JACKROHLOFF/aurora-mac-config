@@ -339,19 +339,32 @@ local function in_terminal()
     return w ~= nil and terminals[w.class] == true
 end
 
--- ⌘ + key in an app → `mods` + `key` (`term` instead in a terminal).
-local function app_key(keys, mods, key, term)
+-- The Claude app has a terminal inside it, where Ctrl + C stops a program
+-- instead of copying. In that app ⌘C ⌘V ⌘X send the old Copy, Paste and Cut
+-- keys (Ctrl + Insert, Shift + Insert, Shift + Delete): its terminal leaves
+-- them to the app, and its chat box copies and pastes with them too.
+local insert_keys = { ["com.anthropic.Claude"] = true }
+local edit_keys = { c = { "CTRL", "Insert" }, v = { "SHIFT", "Insert" }, x = { "SHIFT", "Delete" } }
+
+-- ⌘ + key in an app → `mods` + `key` (`term` instead in a terminal; `edit`,
+-- a { mods, key } pair, instead in the apps listed in insert_keys).
+local function app_key(keys, mods, key, term, edit)
     hl.bind(keys, function()
-        local m = mods
-        if term and in_terminal() then m = term end
-        hl.dispatch(send({ mods = m, key = key }))
+        local m, k = mods, key
+        local w = active()
+        if term and w and terminals[w.class] then
+            m = term
+        elseif edit and w and insert_keys[w.class] then
+            m, k = edit[1], edit[2]
+        end
+        hl.dispatch(send({ mods = m, key = k }))
     end, { repeating = true })
 end
 
 -- Every app's own ⌘ shortcuts: ⌘C ⌘V ⌘X ⌘A ⌘S ⌘F ⌘T ⌘N ⌘R ⌘L ⌘P ⌘O…,
 -- and with ⇧ (⇧⌘T reopens a tab, ⇧⌘Z redoes). ⌘F ⌘K ⌘H ⌘M ⌘Q ⌘W are below.
 for key in ("abcdegijlnoprstuvxy"):gmatch(".") do
-    app_key(mod .. " + " .. key, "CTRL", key, "CTRL + SHIFT")
+    app_key(mod .. " + " .. key, "CTRL", key, "CTRL + SHIFT", edit_keys[key])
     app_key(mod .. " + SHIFT + " .. key, "CTRL + SHIFT", key)
 end
 -- ⌘Z undoes: Ctrl + Z in apps; in a terminal Ctrl + / (sent as Ctrl + _,
