@@ -17,6 +17,14 @@ in
     }
   ];
 
+  # One password at startup, like FileVault on a Mac. The disk password is
+  # already the login password, so after the disk opens, the first screen
+  # logs in by itself and starts the desktop. Only once per boot and only
+  # there: logging out, a crashed desktop or another text screen
+  # (Ctrl+Alt+F2 and up) still asks for the password.
+  services.getty.autologinUser = "jrohloff";
+  services.getty.autologinOnce = true;
+
   # The clock follows where the Mac is: the time zone is set from Wi-Fi
   # location (geoclue) and changes on its own when you travel.
   services.automatic-timezoned.enable = true;
