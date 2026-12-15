@@ -45,9 +45,6 @@ hl.on("hyprland.start", function ()
     hl.exec_cmd("aurora-wallpaper")
     hl.exec_cmd("aurora-bar")
     hl.exec_cmd("aurora-notifications")
-    -- Runs in the background to ask for Wi-Fi passwords. No tray icon: the
-    -- bar already shows Wi-Fi.
-    hl.exec_cmd("nm-applet")
     hl.exec_cmd("swayidle -w timeout " .. settings.lock_after_seconds .. " '" .. lock .. "' before-sleep '" .. lock .. "'")
 end)
 
