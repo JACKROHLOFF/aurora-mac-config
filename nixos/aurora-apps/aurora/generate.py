@@ -106,6 +106,7 @@ def _external_monitors(s):
             "mode": m.get("mode") or "preferred",
             "position": places.get(m.get("place"), "auto"),
             "scale": str(m.get("scale") or "auto"),
+            "vrr": 0,  # adaptive refresh stays on the built-in screen
         }
         if m.get("mirror"):
             spec["mirror"] = "eDP-1"

@@ -49,12 +49,14 @@ for _, m in ipairs(D.external_monitors) do
     hl.monitor(m)
 end
 
--- Any other display: its best mode, placed automatically.
+-- Any other display: its best mode, placed automatically, without
+-- adaptive refresh (some external screens flicker with it).
 hl.monitor({
     output   = "",
     mode     = "preferred",
     position = "auto",
     scale    = "auto",
+    vrr      = 0,
 })
 
 
@@ -156,6 +158,10 @@ hl.config({
         disable_hyprland_logo   = true,
         background_color        = theme.base,
         focus_on_activate       = true, -- an app asking for attention comes forward
+        -- Adaptive refresh, again: Hyprland only applies a screen's own vrr
+        -- (above) when this changes, so it follows the built-in screen's
+        -- choice. External screens keep their own vrr = 0.
+        vrr = tonumber(S.display.panelVrr) or 0,
     },
 })
 
