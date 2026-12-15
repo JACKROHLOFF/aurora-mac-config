@@ -199,16 +199,48 @@ def wifi_level(signal):
 
 
 def wpctl_nodes(kind):
-    """Sinks or Sources from `wpctl status`: [(id, name, is_default)]."""
+    """Sinks or Sources from `wpctl status`: [(id, name, is_default)].
+
+    Filters count too: the Mac's tuned microphone and the Aurora Focus Stereo
+    output are filter chains, which wpctl lists under "Filters", by their
+    internal name, so their readable name comes from `wpctl inspect`.
+    """
     audio = run(["wpctl", "status"]).split("Video")[0]
-    m = re.search(rf"{kind}:\n(.*?)(?:\n\s*[│├└]─|\n\n)", audio, re.S)
     nodes = []
+    m = re.search(rf"{kind}:\n(.*?)(?:\n\s*[│├└]─|\n\n)", audio, re.S)
     if m:
         for line in m.group(1).splitlines():
             n = re.search(r"(\*)?\s+(\d+)\.\s+(.+?)\s+\[vol", line)
             if n:
                 nodes.append((n.group(2), n.group(3).strip(), bool(n.group(1))))
+    media_class = {"Sinks": "Audio/Sink", "Sources": "Audio/Source"}.get(kind)
+    f = re.search(r"Filters:\n(.*?)(?:\n\s*[│├└]─|\n\n)", audio, re.S)
+    if media_class and f:
+        for line in f.group(1).splitlines():
+            n = re.search(rf"(\*)?\s+(\d+)\.\s+(\S+)\s+\[{media_class}\]", line)
+            if n:
+                info = run(["wpctl", "inspect", n.group(2)])
+                d = re.search(r'node\.description = "(.*)"', info)
+                nodes.append((n.group(2), d.group(1) if d else n.group(3), bool(n.group(1))))
     return nodes
+
+
+def display_report(monitors):
+    """The built-in screen's mode and what Hyprland says about it, in one line each.
+
+    The refresh rate is the mode's top rate. With adaptive refresh on, the
+    panel goes slower when nothing moves, which Hyprland can't report.
+    """
+    panel = next((m for m in monitors or [] if m.get("name") == "eDP-1" and not m.get("disabled")), None)
+    if not panel:
+        return "The built-in display is off."
+    scale = panel.get("scale") or 1
+    w, h = panel.get("width", 0), panel.get("height", 0)
+    mode = (f"{w} × {h} at {panel.get('refreshRate', 0):g} Hz · {scale:g}× · "
+            f"looks like {round(w / scale)} × {round(h / scale)}")
+    vrr = {True: "on", False: "off"}.get(panel.get("vrr"), "unknown")
+    hdr = "HDR capable" if (panel.get("hardwareDetails") or {}).get("hdr") else "SDR"
+    return f"{mode}\nAdaptive refresh {vrr} · {hdr} · colours {panel.get('colorManagementPreset') or 'unknown'}"
 
 
 def volume(target="@DEFAULT_AUDIO_SINK@"):

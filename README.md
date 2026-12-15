@@ -27,11 +27,12 @@ Later changes refresh the desktop on their own. Full walkthrough: [docs/DAY-ONE.
 - **Wi-Fi, Bluetooth and Sound menus**: click those icons in the menu bar for a small menu like the Mac's: a switch, nearby networks or your devices or speakers, and a way to Settings.
 - **Notifications** slide in under the menu bar's right end and wait in Control Center until you click or clear them. Do Not Disturb keeps them quiet.
 - **The Mac's pointer** (black arrow, hand, text beam) everywhere.
-- **Settings** (⌘ ,): Wi-Fi, Bluetooth, Sound, Displays, Desktop & Dock, Menu Bar, Date & Time, Appearance, Animations, Notifications, Keyboard & Trackpad, Lock Screen, Battery, Touch ID and About. Everything happens inside Settings: joining hidden networks, pairing Bluetooth devices, per-app volume, arranging external screens and adding fingerprints.
+- **Settings** (⌘ ,): Wi-Fi, Bluetooth, Sound, Displays, Desktop & Dock, Menu Bar, Date & Time, Appearance, Animations, Notifications, Keyboard & Trackpad, Lock Screen, Battery, Touch ID and About. Everything happens inside Settings: joining hidden networks, pairing Bluetooth devices, per-app volume, arranging external screens, adding and testing fingerprints, adaptive refresh and HDR, and how much power the Mac is using.
 - **Windows** with red (close), yellow (minimize to the Dock) and green (zoom) buttons on one title bar, the same in every app (Chrome and Files use ours, because Hyprland ignores an app's own minimize button). Choose how windows behave in Settings → Desktop & Dock: **overlapping** like macOS (every window floats and can be dragged by its title bar; zoom fills the space between the menu bar and the Dock without going full screen, click again to go back), or **tiled** side by side (zoom gives the window its own desktop, so nothing hides behind it).
 - **The clock follows your location**: the time zone is set from Wi-Fi location and changes when you travel.
 - **One look**: the same colours, spacing, rounding, font (Inter) and motion everywhere. Windows and desktops move on springs; popups grow out of what you clicked.
 - **Apps:** Chrome (the default browser), Files, Terminal, Image Viewer (pictures), Celluloid (videos and music), Text Editor, Claude Code, and the Claude desktop app (chat, Cowork and Claude Code in a window). A password keyring keeps apps signed in.
+- **Aurora Focus Stereo**: an optional output in Settings → Sound and the Sound menu. It softens muddy low mids and blends the speakers slightly, never louder than the speakers alone. Pick the speakers or headphones directly to hear the sound untouched.
 
 ## Turning things on and off
 
@@ -53,8 +54,10 @@ Every choice lives in `nixos/settings.json`, and you can change it in three ways
 | `appearance.colors.titleBar`, `menuBar`, `dock`, `panels` | Backgrounds of title bars, the menu bar, the Dock, and menus / Control Center / notifications | the theme's (empty = automatic) |
 | `motion.enabled`, `motion.speed` | Animations, and their speed (`slow`/`normal`/`fast`) | on, normal |
 | `input.keyboardLayout`, `naturalScroll`, `tapToClick`, `pointerSpeed`, `threeFingerSwipe` | Keyboard and trackpad | us, on, on, 0, on |
+| `input.acceleration`, `scrollSpeed`, `continuousSwipe` | Pointer acceleration (`adaptive` like macOS, or `flat`), trackpad scrolling speed (0.25–2), swiping past more than one desktop | adaptive, 1, off |
 | `lock.enabled`, `lock.afterMinutes`, `lock.beforeSleep` | Screen lock | on, 5, on |
 | `display.scale` | Size of text and windows | 2 |
+| `display.panelVrr`, `display.autoHdr` | Adaptive refresh (ProMotion) on the built-in screen (`1` on, `2` only for full-screen apps, `0` off); HDR for full-screen videos and games | on, on |
 | `display.external` | External screens by name (`"DP-1": {"place": "right", "mode": "preferred", "scale": "auto", "mirror": false}`), set in Settings → Displays | none |
 | `launchpad.hiddenApps` | Apps to leave out of the App Library, by desktop file name | none |
 | `battery.chargeLimitPercent` | Stop charging at 80% (`null` = no limit). The only one that needs `./apply.sh` | no limit |
@@ -99,6 +102,7 @@ The same as on a Mac: ⌘ is Command (Super), ⌥ Option, ⌃ Control, ⇧ Shift
 | `nixos/aurora-apps/` | Aurora's own pieces, in Python with GTK 4: `aurora-desktop` (runs the desktop's parts from settings.json, and the window buttons), Settings, App Library (`launchpad.py`) and Control Center (`controlcenter.py`, also the  menu and the Wi-Fi, Bluetooth and Sound menus; `notifications.py` makes it the notification service), which share `ui.py` (look and motion) and `popup.py` (cards that grow out of what you clicked). |
 | `nixos/hyprland.lua` | Hyprland's config: displays, motion, title bars, keys, trackpad, window rules. Reads your settings each time it loads. |
 | `nixos/desktop.nix` | Installs Hyprland, the apps, wallpapers, fonts (and which font websites get for Apple's) and app themes. |
+| `nixos/aurora-stereo.json` | The Aurora Focus Stereo sound filter (PipeWire), loaded by `desktop.nix`. |
 | `nixos/default.nix` | Entry point; imports the others. |
 | `nixos/unfree.nix` | The apps that aren't open source and are allowed in (Claude Code, the Claude app, Chrome). |
 | `nixos/claude-code.nix` | Claude Code. |

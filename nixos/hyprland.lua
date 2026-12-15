@@ -32,11 +32,16 @@ local lock     = "aurora-desktop lock"
 -- The built-in screen shows the whole 3456x2234 panel, notch included. The
 -- top bar is exactly as tall as the notch strip, so windows start below the
 -- camera, like the macOS menu bar.
+--
+-- Adaptive refresh (ProMotion): the panel runs anywhere from 24 to 120 Hz,
+-- slowing down when nothing moves. 1 always, 2 only for full-screen apps,
+-- 0 off. Settings → Displays.
 hl.monitor({
     output   = "eDP-1",
     mode     = "preferred",
     position = "0x0",
     scale    = tostring(S.display.scale),
+    vrr      = tonumber(S.display.panelVrr) or 0,
 })
 
 -- Screens arranged in Settings → Displays, by name (such as "DP-1").
@@ -91,6 +96,8 @@ hl.env("HYPRCURSOR_SIZE", tostring(theme.cursor_size))
 
 -- Colours, rounding and fonts are the same ones the top bar, Dock and apps use.
 hl.config({
+    -- HDR videos and games switch the screen to HDR while they're full screen.
+    render = { cm_auto_hdr = S.display.autoHdr == false and 0 or 1 },
     general = {
         gaps_in     = D.gaps_in,
         gaps_out    = D.gaps_out,
@@ -268,12 +275,19 @@ hl.config({
         -- 1: the window under the pointer becomes active; 0: only on click.
         follow_mouse = S.windows.focusFollowsMouse and 1 or 0,
         sensitivity  = S.input.pointerSpeed,
+        -- "adaptive": faster moves go further, as on macOS; "flat": they don't.
+        accel_profile = S.input.acceleration == "flat" and "flat" or "adaptive",
         touchpad = {
             natural_scroll       = S.input.naturalScroll,
             tap_to_click         = S.input.tapToClick,
             clickfinger_behavior = true, -- two-finger click = right click, as on macOS
             disable_while_typing = true,
+            scroll_factor        = math.max(0.25, math.min(2, tonumber(S.input.scrollSpeed) or 1)),
         },
+    },
+    -- Keep swiping to pass more than one desktop.
+    gestures = {
+        workspace_swipe_forever = S.input.continuousSwipe == true,
     },
 })
 

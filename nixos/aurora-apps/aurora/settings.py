@@ -580,8 +580,11 @@ class SettingsWindow(Adw.ApplicationWindow):
     def page_sound(self, page):
         for kind, target, title in (("Sinks", "@DEFAULT_AUDIO_SINK@", "Output"),
                                     ("Sources", "@DEFAULT_AUDIO_SOURCE@", "Input")):
-            g = self.group(page, title)
             nodes = self._wpctl_nodes(kind)
+            focus = title == "Output" and any(n[1] == "Aurora Focus Stereo" for n in nodes)
+            g = self.group(page, title, "Aurora Focus Stereo softens muddy low mids and blends the speakers a "
+                           "little, then plays through the speakers or headphones. Pick them directly to hear "
+                           "the sound untouched." if focus else None)
             if nodes:
                 row = Adw.ComboRow(title=f"{title} device", model=Gtk.StringList.new([n[1] for n in nodes]))
                 row.set_selected(next((i for i, n in enumerate(nodes) if n[2]), 0))
@@ -617,7 +620,8 @@ class SettingsWindow(Adw.ApplicationWindow):
     # -- Displays -------------------------------------------------------------------
 
     def page_displays(self, page):
-        g = self.group(page, "Built-in Display")
+        monitors = core.hyprctl_json("monitors all") or []
+        g = self.group(page, "Built-in Display", core.display_report(monitors))
         parts = run(["brightnessctl", "-m"]).strip().split(",")
         level = float(parts[3].rstrip("%")) if len(parts) > 3 else 50
         self.slider(g, "Brightness", 1, 100, level, lambda v: ok(["brightnessctl", "-e4", "-n2", "set", f"{int(v)}%"]),
@@ -625,7 +629,12 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.choice(g, "Size of text and windows", "display.scale",
                     [("More space (1×)", 1), ("1.25×", 1.25), ("1.5×", 1.5), ("1.6×", 1.6),
                      ("1.75×", 1.75), ("Default (2×)", 2)])
-        others = [m for m in core.hyprctl_json("monitors all") or [] if m["name"] != "eDP-1"]
+        self.choice(g, "Adaptive refresh (ProMotion)", "display.panelVrr",
+                    [("On", 1), ("Only for full-screen apps", 2), ("Off", 0)],
+                    "Slows the screen down when nothing moves, to save battery")
+        self.switch(g, "HDR for videos and games", "display.autoHdr",
+                    "Switches the screen to HDR while a full-screen app shows HDR")
+        others = [m for m in monitors if m["name"] != "eDP-1"]
         if not others:
             g = self.group(page, "Other Displays", "Connect a screen and its options appear here.")
             return
@@ -889,8 +898,15 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.switch(t, "Natural scrolling", "input.naturalScroll", "Content follows your fingers, as on macOS")
         self.switch(t, "Tap to click", "input.tapToClick")
         self.switch(t, "Swipe between desktops", "input.threeFingerSwipe", "Three fingers, left or right")
+        self.switch(t, "Swipe past several desktops", "input.continuousSwipe",
+                    "Keep swiping to go further than the next desktop")
         self.slider(t, "Pointer speed", -1, 1, self.s["input"]["pointerSpeed"],
                     lambda v: self.change("input.pointerSpeed", round(v, 2), "Pointer speed"), step=0.05)
+        self.choice(t, "Pointer acceleration", "input.acceleration",
+                    [("On, as on macOS", "adaptive"), ("Off: the same speed however fast you move", "flat")],
+                    "For the trackpad and any mouse")
+        self.slider(t, "Scrolling speed", 0.25, 2, self.s["input"]["scrollSpeed"],
+                    lambda v: self.change("input.scrollSpeed", round(v, 2), "Scrolling speed"), step=0.05)
 
     # -- Lock Screen ------------------------------------------------------------------
 
@@ -912,11 +928,22 @@ class SettingsWindow(Adw.ApplicationWindow):
         dev = next((l.strip() for l in run(["upower", "-e"]).splitlines() if "battery" in l.lower()), None)
         info = run(["upower", "-i", dev]) if dev else ""
         field = lambda name: (re.search(rf"{name}:\s+(.+)", info) or [None, "—"])[1].strip()
-        for title, name in (("Level", "percentage"), ("State", "state"), ("Time to empty", "time to empty"),
-                            ("Time to full", "time to full"), ("Health", "capacity")):
+        charging = field("state") in ("charging", "pending-charge")
+        for title, name in (("Level", "percentage"), ("State", "state"),
+                            ("Charging at" if charging else "Using", "energy-rate"),
+                            ("Time to empty", "time to empty"), ("Time to full", "time to full"),
+                            ("Health", "capacity")):
             value = field(name)
             if value.endswith("%"):
                 value = f"{float(value.rstrip('%')):.0f}%"
+            elif value.endswith(" W"):
+                try:
+                    watts = float(value[:-2].replace(",", "."))
+                except ValueError:
+                    continue
+                if not watts:
+                    continue  # plugged in and full: nothing to show
+                value = f"{watts:.1f} watts"
             if value != "—":
                 g.add(Adw.ActionRow(title=title, subtitle=value.replace("-", " ")))
         h = self.group(page, "Battery Health", "Stopping at 80% keeps the battery healthy when the Mac is usually plugged in.")
@@ -934,20 +961,65 @@ class SettingsWindow(Adw.ApplicationWindow):
     def page_touchid(self, page):
         g = self.group(page, "Fingerprints", "Use Touch ID instead of your password for sudo and unlocking.")
         user = os.environ.get("USER", "")
-        out = run(["fprintd-list", user])
-        fingers = re.findall(r"- #\d+: (.+)", out)
-        if fingers:
-            for f in fingers:
-                g.add(Adw.ActionRow(title=f.replace("-", " ").title(), subtitle="Saved"))
-        else:
-            g.add(Adw.ActionRow(title="No fingerprints yet"))
+        loading = Adw.ActionRow(title="Looking for saved fingerprints…")
+        g.add(loading)
         actions = self.group(page)
         self.action(actions, "Add a Fingerprint…", lambda: self._enroll(user, page),
                     "Touch the sensor several times when asked", icon="list-add-symbolic")
-        if fingers:
+
+        def done(result):
+            g.remove(loading)
+            fingers = re.findall(r"- #\d+: (.+)", result.stdout)
+            if result.returncode and not fingers:
+                g.add(Adw.ActionRow(title="Couldn't read your fingerprints",
+                                    subtitle="The Touch ID sensor didn't answer. Try again after a restart."))
+                return
+            if not fingers:
+                g.add(Adw.ActionRow(title="No fingerprints yet"))
+                return
+            for f in fingers:
+                g.add(Adw.ActionRow(title=f.replace("-", " ").title(), subtitle="Saved"))
+            self.action(actions, "Test Touch ID…", lambda: self._test_finger(user),
+                        "Check that a saved finger is recognised. Changes nothing.",
+                        icon="security-high-symbolic")
             remove = Adw.ActionRow(title="Remove All Fingerprints", activatable=True, css_classes=["error"])
             remove.connect("activated", lambda *_: self._remove_fingers(user))
             actions.add(remove)
+        in_background(lambda: ok(["fprintd-list", user]), done)
+
+    def _test_finger(self, user):
+        """Touch the sensor once and hear whether the finger is recognised."""
+        try:
+            proc = subprocess.Popen(["fprintd-verify", user], stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, text=True)
+        except OSError:
+            self.toast("Touch ID isn't available right now")
+            return
+        dialog = Adw.AlertDialog(heading="Test Touch ID", body="Touch the sensor with a saved finger.")
+        dialog.add_response("cancel", "Cancel")
+        dialog.connect("response", lambda *_: proc.poll() is None and proc.terminate())
+        dialog.present(self)
+
+        def work():
+            try:
+                out, _ = proc.communicate(timeout=20)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.communicate()
+                return "No finger touched the sensor"
+            if proc.returncode < 0:
+                return None  # cancelled
+            if "verify-match" in out:
+                return "Touch ID recognised your finger"
+            if "verify-no-match" in out:
+                return "That finger wasn't recognised"
+            return "Touch ID couldn't check your finger"
+
+        def finished(message):
+            dialog.close()
+            if message:
+                self.toast(message)
+        in_background(work, finished)
 
     def _enroll(self, user, page):
         """Add a fingerprint, showing fprintd-enroll's progress in a dialog."""
@@ -1002,8 +1074,10 @@ class SettingsWindow(Adw.ApplicationWindow):
         dialog.add_response("cancel", "Cancel")
         dialog.add_response("remove", "Remove")
         dialog.set_response_appearance("remove", Adw.ResponseAppearance.DESTRUCTIVE)
-        dialog.connect("response", lambda _d, r: r == "remove" and (ok(["fprintd-delete", user]), self.toast("Fingerprints removed"),
-                                                                     self._rebuild_page("touchid")))
+        dialog.connect("response", lambda _d, r: r == "remove" and in_background(
+            lambda: ok(["fprintd-delete", user]),
+            lambda res: (self.toast("Couldn't remove your fingerprints" if res.returncode else "Fingerprints removed"),
+                         self._rebuild_page("touchid"))))
         dialog.present(self)
 
     # -- About ---------------------------------------------------------------------------

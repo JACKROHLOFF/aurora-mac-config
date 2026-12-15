@@ -1,0 +1,96 @@
+{
+  "context.modules": [
+    {
+      "name": "libpipewire-module-filter-chain",
+      "args": {
+        "node.description": "Aurora Focus Stereo",
+        "filter.graph": {
+          "nodes": [
+            {
+              "type": "builtin",
+              "name": "eqL",
+              "label": "bq_peaking",
+              "control": {
+                "Freq": 300,
+                "Q": 0.8,
+                "Gain": -1.5
+              }
+            },
+            {
+              "type": "builtin",
+              "name": "mixL",
+              "label": "mixer",
+              "control": {
+                "Gain 1": 0.94,
+                "Gain 2": 0.06
+              }
+            },
+            {
+              "type": "builtin",
+              "name": "eqR",
+              "label": "bq_peaking",
+              "control": {
+                "Freq": 300,
+                "Q": 0.8,
+                "Gain": -1.5
+              }
+            },
+            {
+              "type": "builtin",
+              "name": "mixR",
+              "label": "mixer",
+              "control": {
+                "Gain 1": 0.94,
+                "Gain 2": 0.06
+              }
+            }
+          ],
+          "links": [
+            {
+              "output": "eqL:Out",
+              "input": "mixL:In 1"
+            },
+            {
+              "output": "eqR:Out",
+              "input": "mixL:In 2"
+            },
+            {
+              "output": "eqR:Out",
+              "input": "mixR:In 1"
+            },
+            {
+              "output": "eqL:Out",
+              "input": "mixR:In 2"
+            }
+          ],
+          "inputs": [
+            "eqL:In",
+            "eqR:In"
+          ],
+          "outputs": [
+            "mixL:Out",
+            "mixR:Out"
+          ]
+        },
+        "audio.channels": 2,
+        "audio.position": [
+          "FL",
+          "FR"
+        ],
+        "capture.props": {
+          "node.name": "aurora.focus",
+          "media.class": "Audio/Sink",
+          "priority.session": 1
+        },
+        "playback.props": {
+          "node.name": "aurora.focus.output",
+          "node.passive": true,
+          "stream.dont-remix": true
+        }
+      },
+      "flags": [
+        "nofail"
+      ]
+    }
+  ]
+}

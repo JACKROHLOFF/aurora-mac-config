@@ -159,6 +159,14 @@ in
 
   services.gvfs.enable = true; # Trash, USB drives and network places in Files
   services.upower.enable = true; # battery details in Settings
+
+  # Aurora Focus Stereo: an extra output in Settings → Sound that softens
+  # muddy low mids (−1.5 dB around 300 Hz) and blends 6% of each speaker
+  # into the other, then plays through the real speakers or headphones. It
+  # never raises the volume, so the speakers' own safety limit still holds,
+  # and it's only used when picked.
+  services.pipewire.extraConfig.pipewire."92-aurora-stereo" =
+    builtins.fromJSON (builtins.readFile ./aurora-stereo.json);
   security.pam.services.swaylock = { };
 
   # A password keyring, so apps (Claude, Chrome, VS Code…) stay signed in.

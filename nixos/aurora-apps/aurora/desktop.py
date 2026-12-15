@@ -4,6 +4,7 @@
     aurora-desktop refresh [PART…]  rewrite configs and restart parts (all if none given)
     aurora-desktop set KEY VALUE    change a setting and apply it, e.g. set dock.enabled false
     aurora-desktop get [KEY]        show a setting (or all of them)
+    aurora-desktop display-report   what the built-in screen is doing (mode, adaptive refresh, HDR)
     aurora-desktop generate         only rewrite the config files
     aurora-desktop start|stop PART  start or stop one part
     aurora-desktop panel            open or close the Control Center
@@ -363,7 +364,9 @@ def main(argv=None):
     quiet = "--quiet" in args
     args = [a for a in args if a != "--quiet"]
 
-    if cmd == "generate":
+    if cmd == "display-report":
+        print(core.display_report(core.hyprctl_json("monitors all")))
+    elif cmd == "generate":
         generate.generate(args or None)
     elif cmd == "session":
         session()

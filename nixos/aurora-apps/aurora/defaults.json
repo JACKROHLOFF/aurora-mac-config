@@ -50,6 +50,8 @@
   "settings": {
     "display": {
       "scale": 2,
+      "panelVrr": 1,
+      "autoHdr": true,
       "external": {}
     },
     "input": {
@@ -57,7 +59,10 @@
       "naturalScroll": true,
       "tapToClick": true,
       "pointerSpeed": 0,
-      "threeFingerSwipe": true
+      "acceleration": "adaptive",
+      "scrollSpeed": 1,
+      "threeFingerSwipe": true,
+      "continuousSwipe": false
     },
     "lock": {
       "enabled": true,
