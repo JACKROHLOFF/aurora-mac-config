@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aurora-apps"
+version = "0.2.0"
+description = "Settings, Launchpad and aurora-desktop for aurora-mac-config"
+requires-python = ">=3.11"
+
+[project.scripts]
+aurora-desktop = "aurora.desktop:main"
+aurora-settings = "aurora.settings:main"
+aurora-launchpad = "aurora.launchpad:main"
+
+[tool.setuptools]
+packages = ["aurora"]
+
+[tool.setuptools.package-data]
+aurora = ["defaults.json"]

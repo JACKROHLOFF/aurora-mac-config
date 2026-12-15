@@ -5,7 +5,8 @@
 # adds what settings.json asks for.
 { lib, ... }:
 let
-  settings = builtins.fromJSON (builtins.readFile ./settings.json);
+  defaults = builtins.fromJSON (builtins.readFile ./aurora-apps/aurora/defaults.json);
+  settings = lib.recursiveUpdate defaults.settings (builtins.fromJSON (builtins.readFile ./settings.json));
   limit = settings.battery.chargeLimitPercent;
 in
 {

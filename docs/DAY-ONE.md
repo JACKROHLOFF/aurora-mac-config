@@ -58,7 +58,7 @@ Press **⌘ Return** to open a terminal, then:
 claude
 ```
 
-Choose to sign in with your Claude account. Firefox opens on the sign-in page. If it doesn't, press `c` in Claude Code to copy the link, open Firefox with **⌘ B**, and paste the link with **Ctrl+V**. After you sign in, Claude Code says `Login successful`.
+Choose to sign in with your Claude account. Chrome opens on the sign-in page. If it doesn't, press `c` in Claude Code to copy the link, open Chrome with **⌘ B**, and paste the link with **Ctrl+V**. After you sign in, Claude Code says `Login successful`.
 
 If `claude` crashes right away with a memory or page-size error, start it this way:
 

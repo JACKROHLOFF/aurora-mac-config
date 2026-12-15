@@ -1,6 +1,6 @@
 # aurora-mac-config
 
-My NixOS setup for a 16-inch MacBook Pro (M4 Pro) running Aurora NixOS Minimal: Hyprland with Mac-style title bars, a menu bar in the notch strip, Chrome, Files, Claude Code, and the groundwork for a settings app.
+My NixOS setup for a 16-inch MacBook Pro (M4 Pro) running Aurora NixOS Minimal: a Mac-style desktop on Hyprland with a menu bar, Dock, Launchpad, Control Center and a Settings app, all sharing one look and all switchable on and off.
 
 ## Setup
 
@@ -20,23 +20,47 @@ Later changes refresh the desktop on their own. Full walkthrough: [docs/DAY-ONE.
 
 ## What you get
 
-- **One look everywhere:** windows, title bars, the top bar, menus, notifications and apps share the colours, rounding, font and motion in `nixos/theme.nix`.
-- **Motion on springs:** windows pop in and settle, and desktops glide when you swipe.
-- **Title bars** with red (close) and green (fill the screen) buttons.
-- **Top bar** in the notch strip:
-  - On the left: a logo menu (About, Files, Open an App, Refresh Desktop, Lock, Restart, Shut Down, Log Out), the name of the app you're using, and dots for your desktops.
-  - On the right: icons for Wi-Fi, Bluetooth, volume and battery, then the clock. Click Wi-Fi, Bluetooth or volume to open its settings, and click again to close them.
-- **Apps:** Chrome (the default browser), Files, the foot terminal, the fuzzel app search, Claude Code.
-- **Mac touches:** the normal arrow cursor, a wallpaper, two-finger click for right-click, natural scrolling, three-finger swipe between desktops, brightness and volume keys, ⌘⇧3 and ⌘⇧4 screenshots to the clipboard, lock after 5 minutes and before sleep, and an optional battery charge limit.
+- **Menu bar** in the notch strip: a logo menu (About, System Settings, Launchpad, Files, Lock, Restart, Shut Down, Log Out), the active app's name, desktop dots, and icons for Wi-Fi, Bluetooth, volume, battery, notifications and the clock.
+- **Dock** with your pinned apps and open windows, and Launchpad at its start.
+- **Launchpad** (⌘ Space): every app in a grid. Type to search, and find the system tools in the System Utilities folder.
+- **Control Center** (click Wi-Fi, Bluetooth, volume or the bell, or ⌘ N): toggles for Wi-Fi, Bluetooth and Do Not Disturb, volume and brightness sliders, what's playing, and notifications.
+- **Settings** (⌘ ,): Wi-Fi, Bluetooth, Sound, Displays, Desktop & Dock, Menu Bar, Appearance, Animations, Notifications, Keyboard & Trackpad, Lock Screen, Battery, Touch ID and About.
+- **Windows** with red (close) and green (fill the screen) buttons. Apps with their own title bar, like Chrome, Files and Settings, keep it, with their buttons on the left.
+- **One look**: the same colours, rounding, font and motion everywhere. Windows and desktops move on springs.
+- **Apps:** Chrome (the default browser), Files, Terminal, Claude Code.
+
+## Turning things on and off
+
+Every choice lives in `nixos/settings.json`, and you can change it in three ways:
+
+- **in Settings**, where it takes effect right away;
+- **in a terminal**: `aurora-desktop set dock.enabled false`, and `aurora-desktop get` shows them all;
+- **by asking an AI agent** to edit `nixos/settings.json`.
+
+| Setting | What it does | Default |
+|---|---|---|
+| `dock.enabled`, `dock.autoHide`, `dock.position`, `dock.iconSize`, `dock.pinned` | The Dock | on, always shown, bottom, 44, Files / Chrome / Terminal / Settings |
+| `topBar.showAppName`, `showDesktopDots`, `showBatteryPercent`, `showDate`, `clock24Hour`, `showSeconds` | What the menu bar shows | all on except 24-hour and seconds |
+| `controlCenter.enabled` | Control Center (off: plain notifications) | on |
+| `windows.titleBars`, `windows.gaps`, `windows.focusFollowsMouse` | Title bars, space between windows (`none`/`compact`/`comfortable`), focus follows the pointer | on, comfortable, on |
+| `appearance.accent`, `wallpaper`, `blur`, `shadows`, `roundedCorners` | The look | blue, nineish-catppuccin-mocha, on, on, on |
+| `motion.enabled`, `motion.speed` | Animations, and their speed (`slow`/`normal`/`fast`) | on, normal |
+| `input.keyboardLayout`, `naturalScroll`, `tapToClick`, `pointerSpeed`, `threeFingerSwipe` | Keyboard and trackpad | us, on, on, 0, on |
+| `lock.enabled`, `lock.afterMinutes`, `lock.beforeSleep` | Screen lock | on, 5, on |
+| `display.scale` | Size of text and windows | 2 |
+| `launchpad.hiddenApps` | Apps to leave out of Launchpad, by desktop file name | none |
+| `battery.chargeLimitPercent` | Stop charging at 80% (`null` = no limit). The only one that needs `./apply.sh` | no limit |
 
 ## Keys (⌘ = Super)
 
 | Keys | Does |
 |---|---|
+| ⌘ Space | Launchpad (⌘ ⇧ Space: quick search) |
 | ⌘ Return | Terminal |
-| ⌘ Space | Open an app |
 | ⌘ B | Chrome |
 | ⌘ E | Files |
+| ⌘ , | Settings |
+| ⌘ N | Control Center |
 | ⌘ Q | Close window |
 | ⌘ V | Float the window, or tile it again |
 | ⌘ J | Switch side-by-side windows to stacked, or back |
@@ -50,12 +74,12 @@ Later changes refresh the desktop on their own. Full walkthrough: [docs/DAY-ONE.
 
 | File | What it is |
 |---|---|
-| `nixos/settings.json` | Your choices: display scale, keyboard layout, scrolling, lock time, battery limit, accent colour, wallpaper. The future settings app edits this. |
-| `nixos/theme.nix` | The one look: colours, rounding, fonts, cursor, motion. |
+| `nixos/settings.json` | Your choices. Only what differs from the defaults needs to be here. |
+| `nixos/aurora-apps/aurora/defaults.json` | Every setting's default, plus the shared look (colours, font, rounding, cursor, motion). |
+| `nixos/aurora-apps/` | Aurora's own pieces, in Python with GTK 4: `aurora-desktop` (runs the desktop's parts from settings.json), Settings and Launchpad. |
+| `nixos/hyprland.lua` | Hyprland's config: displays, motion, title bars, keys, trackpad, window rules. Reads your settings each time it loads. |
+| `nixos/desktop.nix` | Installs Hyprland, the apps, wallpapers, fonts and app themes. |
 | `nixos/default.nix` | Entry point; imports the others. |
-| `nixos/desktop.nix` | Hyprland, apps, theme for apps, wallpaper, notifications, `aurora-refresh`. |
-| `nixos/hyprland.lua` | Hyprland's own config: displays, motion, title bars, keys, trackpad. |
-| `nixos/waybar.nix`, `nixos/waybar.css` | The top bar, its logo menu, and the app search's look. |
 | `nixos/unfree.nix` | The apps that aren't open source and are allowed in (Claude Code, Chrome). |
 | `nixos/claude-code.nix` | Claude Code. |
 | `nixos/mac.nix` | Battery charge limit. |
@@ -63,4 +87,4 @@ Later changes refresh the desktop on their own. Full walkthrough: [docs/DAY-ONE.
 | `apply.sh` | Puts the config in place, rebuilds, and refreshes the desktop. |
 | `CLAUDE.md` | Notes for AI agents editing this repository. |
 | `docs/DAY-ONE.md` | First-time setup on the Mac. |
-| `docs/settings-app-plan.md` | Plan for the settings app. |
+| `docs/settings-app-plan.md` | How Settings is built, and what's next. |

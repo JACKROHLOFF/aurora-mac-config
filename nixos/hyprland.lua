@@ -1,15 +1,28 @@
 -- Hyprland for the 16-inch MacBook Pro (M4 Pro) on Aurora NixOS.
 --
--- desktop.nix puts `settings` (from settings.json), `theme` (from theme.nix)
--- and `hyprbars_plugin` above this file.
+-- Every choice comes from settings.json, through `aurora-desktop`, which
+-- writes ~/.local/state/aurora/settings.lua each time this file loads. So
+-- `aurora-desktop refresh` (or a switch in Settings) changes things live,
+-- with no rebuild. desktop.nix puts `aurora_desktop`, `aurora_fallback` and
+-- `hyprbars_plugin` above this file.
+--
 -- Hyprland 0.57 reads Lua: https://wiki.hypr.land/configuring/
 -- Super is the Command (⌘) key.
 
+local state = os.getenv("HOME") .. "/.local/state/aurora"
+os.execute(aurora_desktop .. " generate hyprland >/dev/null 2>&1")
+local loaded, aurora = pcall(dofile, state .. "/settings.lua")
+if not loaded or type(aurora) ~= "table" then
+    aurora = dofile(aurora_fallback) -- the defaults, if settings.json is broken
+end
+
+local S, theme, D = aurora.settings, aurora.theme, aurora.derived
+
 local terminal = "foot"
-local launcher = "fuzzel"
+local launchpad = "aurora-launchpad"
 local browser  = "google-chrome-stable"
 local files    = "nautilus --new-window"
-local lock     = "swaylock -f -c " .. theme.base:match("%x+")
+local lock     = "aurora-desktop lock"
 
 
 ------------------
@@ -23,7 +36,7 @@ hl.monitor({
     output   = "eDP-1",
     mode     = "preferred",
     position = "0x0",
-    scale    = settings.scale,
+    scale    = tostring(S.display.scale),
 })
 
 -- Any other display: its best mode, placed automatically.
@@ -39,13 +52,11 @@ hl.monitor({
 ---- AUTOSTART ----
 -------------------
 
--- aurora-wallpaper, aurora-bar and aurora-notifications come from
--- desktop.nix; aurora-refresh restarts them after a change.
+-- The bar, Dock, wallpaper, notifications and screen lock all start from
+-- settings.json; anything turned off there doesn't start.
 hl.on("hyprland.start", function ()
-    hl.exec_cmd("aurora-wallpaper")
-    hl.exec_cmd("aurora-bar")
-    hl.exec_cmd("aurora-notifications")
-    hl.exec_cmd("swayidle -w timeout " .. settings.lock_after_seconds .. " '" .. lock .. "' before-sleep '" .. lock .. "'")
+    hl.exec_cmd("aurora-desktop session")
+    hl.exec_cmd("aurora-launchpad --gapplication-service") -- waits in the background, so it opens instantly
 end)
 
 
@@ -63,12 +74,11 @@ hl.env("HYPRCURSOR_SIZE", tostring(theme.cursor_size))
 ---- LOOK AND FEEL ----
 -----------------------
 
--- Colours, rounding and fonts come from theme.nix, the same values the top
--- bar and apps use.
+-- Colours, rounding and fonts are the same ones the top bar, Dock and apps use.
 hl.config({
     general = {
-        gaps_in     = 5,
-        gaps_out    = 10,
+        gaps_in     = D.gaps_in,
+        gaps_out    = D.gaps_out,
         border_size = 1,
         col = {
             active_border   = theme.accent,
@@ -84,16 +94,17 @@ hl.config({
         rounding_power = 2,
         -- A soft shadow under every window, like macOS.
         shadow = {
-            enabled      = true,
+            enabled      = S.appearance.shadows,
             range        = 18,
             render_power = 3,
             color        = 0x55000000,
         },
         -- Blur stays cheap: one pass, only behind see-through things.
         blur = {
-            enabled = true,
-            size    = 4,
-            passes  = 1,
+            enabled = S.appearance.blur,
+            size    = 6,
+            passes  = 2,
+            new_optimizations = true,
         },
     },
 
@@ -104,7 +115,7 @@ hl.config({
     },
 
     animations = {
-        enabled = true,
+        enabled = S.motion.enabled,
     },
 
     dwindle = {
@@ -136,32 +147,43 @@ hl.curve("spring", { type = "spring", mass = 1, stiffness = 280, damping = 27 })
 hl.curve("glide",  { type = "spring", mass = 1, stiffness = 210, damping = 29 })
 hl.curve("out",    { type = "bezier", points = { {0.22, 1}, {0.36, 1} } })
 
-hl.animation({ leaf = "global",        enabled = true, speed = 6,   bezier = "out" })
-hl.animation({ leaf = "windows",       enabled = true, speed = 5,   spring = "spring" })
-hl.animation({ leaf = "windowsIn",     enabled = true, speed = 4.5, spring = "spring", style = "popin 92%" })
-hl.animation({ leaf = "windowsOut",    enabled = true, speed = 2.5, bezier = "out",    style = "popin 92%" })
-hl.animation({ leaf = "border",        enabled = true, speed = 4,   bezier = "out" })
-hl.animation({ leaf = "fade",          enabled = true, speed = 3,   bezier = "out" })
-hl.animation({ leaf = "layersIn",      enabled = true, speed = 3.5, spring = "spring", style = "popin 96%" })
-hl.animation({ leaf = "layersOut",     enabled = true, speed = 2,   bezier = "out",    style = "fade" })
-hl.animation({ leaf = "workspaces",    enabled = true, speed = 5,   spring = "glide",  style = "slide" })
-hl.animation({ leaf = "specialWorkspace", enabled = true, speed = 4, spring = "spring", style = "slidevert" })
+-- Settings → Animations → Speed scales every duration.
+local function anim(leaf, speed, curve, style)
+    local spec = { leaf = leaf, enabled = true, speed = speed * D.motion_scale, style = style }
+    if curve == "out" then spec.bezier = curve else spec.spring = curve end
+    hl.animation(spec)
+end
+
+anim("global",           6,   "out")
+anim("windows",          5,   "spring")
+anim("windowsIn",        4.5, "spring", "popin 92%")
+anim("windowsOut",       2.5, "out",    "popin 92%")
+anim("border",           4,   "out")
+anim("fade",             3,   "out")
+anim("layersIn",         3.5, "spring", "popin 96%")
+anim("layersOut",        2,   "out",    "fade")
+anim("workspaces",       5,   "glide",  "slide")
+anim("specialWorkspace", 4,   "spring", "slidevert")
 
 
 --------------------
 ---- TITLE BARS ----
 --------------------
 
--- Every window gets a title bar with Mac-style buttons on the left: red
--- closes, green fills the screen (click again to go back). Drag the bar to
--- move a floating window; double-click it to fill the screen.
-hl.plugin.load(hyprbars_plugin)
+-- Windows without their own title bar get one with Mac-style buttons on the
+-- left: red closes, green fills the screen (click again to go back). Drag the
+-- bar to move a floating window; double-click it to fill the screen.
+-- Settings → Desktop & Dock → Title bars turns them off.
+pcall(hl.plugin.load, hyprbars_plugin)
+local has_bars = hl.plugin.hyprbars ~= nil -- false if the plugin couldn't load
 
 local fill_screen = [[hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = "maximized", action = "toggle" })']]
 
+if has_bars then
 hl.config({
     plugin = {
         hyprbars = {
+            enabled               = S.windows.titleBars,
             bar_height            = 30,
             bar_color             = theme.mantle,
             ["col.text"]          = theme.text,
@@ -196,6 +218,7 @@ hl.plugin.hyprbars.add_button({
     icon     = "+",
     action   = fill_screen,
 })
+end
 
 
 ---------------
@@ -204,11 +227,13 @@ hl.plugin.hyprbars.add_button({
 
 hl.config({
     input = {
-        kb_layout    = settings.keyboard_layout,
-        follow_mouse = 1,
-        sensitivity  = 0,
+        kb_layout    = S.input.keyboardLayout,
+        -- 1: the window under the pointer becomes active; 0: only on click.
+        follow_mouse = S.windows.focusFollowsMouse and 1 or 0,
+        sensitivity  = S.input.pointerSpeed,
         touchpad = {
-            natural_scroll       = settings.natural_scroll,
+            natural_scroll       = S.input.naturalScroll,
+            tap_to_click         = S.input.tapToClick,
             clickfinger_behavior = true, -- two-finger click = right click, as on macOS
             disable_while_typing = true,
         },
@@ -217,11 +242,13 @@ hl.config({
 
 -- Three-finger swipe left and right switches desktops; the desktop follows
 -- your fingers and glides the rest of the way.
-hl.gesture({
-    fingers   = 3,
-    direction = "horizontal",
-    action    = "workspace",
-})
+if S.input.threeFingerSwipe then
+    hl.gesture({
+        fingers   = 3,
+        direction = "horizontal",
+        action    = "workspace",
+    })
+end
 
 
 ---------------------
@@ -231,13 +258,16 @@ hl.gesture({
 local mod = "SUPER"
 
 hl.bind(mod .. " + Return", hl.dsp.exec_cmd(terminal))
-hl.bind(mod .. " + Space",  hl.dsp.exec_cmd(launcher))
+hl.bind(mod .. " + Space",  hl.dsp.exec_cmd(launchpad))
+hl.bind(mod .. " + SHIFT + Space", hl.dsp.exec_cmd("fuzzel --config " .. state .. "/fuzzel.ini"))
 hl.bind(mod .. " + B",      hl.dsp.exec_cmd(browser))
 hl.bind(mod .. " + E",      hl.dsp.exec_cmd(files))
+hl.bind(mod .. " + comma",  hl.dsp.exec_cmd("aurora-settings"))
 hl.bind(mod .. " + Q",      hl.dsp.window.close())
 hl.bind(mod .. " + V",      hl.dsp.window.float({ action = "toggle" }))
 hl.bind(mod .. " + J",      hl.dsp.layout("togglesplit"))
 hl.bind(mod .. " + L",      hl.dsp.exec_cmd(lock))
+hl.bind(mod .. " + N",      hl.dsp.exec_cmd("aurora-desktop panel"))
 hl.bind(mod .. " + SHIFT + M", hl.dsp.exec_cmd("hyprctl dispatch 'hl.dsp.exit()'"))
 
 -- Screenshots to the clipboard, as on macOS: whole screen, or drag an area.
@@ -304,18 +334,44 @@ hl.window_rule({
     no_focus = true,
 })
 
--- Apps that draw their own title bar with tabs or a toolbar (Chrome, Files)
+-- Apps that draw their own title bar (Chrome, Files, Settings, Launchpad)
 -- skip Hyprland's, so there's one bar, with the buttons on the left.
+if has_bars then
+    hl.window_rule({
+        name  = "own-title-bar",
+        match = { class = "^(google-chrome|org\\.gnome\\.Nautilus|dev\\.aurora\\..*)$" },
+        ["hyprbars:no_bar"] = true,
+    })
+end
+
+-- Settings opens as a floating, centred window, like on macOS.
 hl.window_rule({
-    name  = "own-title-bar",
-    match = { class = "^(google-chrome|org\\.gnome\\.Nautilus)$" },
-    ["hyprbars:no_bar"] = true,
+    name   = "settings-window",
+    match  = { class = "^dev\\.aurora\\.Settings$" },
+    float  = true,
+    size   = { 980, 680 },
+    center = true,
 })
 
--- Settings windows open floating and centred, like small macOS panels.
+-- The old settings tools (now in Launchpad → System Utilities) float too.
 hl.window_rule({
     name   = "float-settings-tools",
-    match  = { class = "^(com.saivert.pwvucontrol|nm-connection-editor|blueman-manager|nwg-displays)$" },
+    match  = { class = "^(com.saivert.pwvucontrol|nm-connection-editor|blueman-manager|nwg-displays|aurora-apply|aurora-touchid)$" },
     float  = true,
     center = true,
+})
+
+-- See-through surfaces (Control Center, Dock) blur what's behind them.
+hl.layer_rule({
+    name  = "blur-panels",
+    match = { namespace = "^(swaync-control-center|swaync-notification-window|nwg-dock)$" },
+    blur  = true,
+    ignore_alpha = 0.3,
+})
+
+-- The Control Center slides down from the menu bar.
+hl.layer_rule({
+    name      = "control-center-motion",
+    match     = { namespace = "^swaync-control-center$" },
+    animation = "slide top",
 })

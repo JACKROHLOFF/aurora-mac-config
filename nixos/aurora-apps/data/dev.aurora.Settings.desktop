@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Settings
+Comment=Wi-Fi, Bluetooth, Dock, Appearance and everything else
+Exec=aurora-settings
+Icon=preferences-system
+Categories=Settings;System;
+Keywords=preferences;wifi;bluetooth;sound;display;dock;wallpaper;trackpad;
+StartupWMClass=dev.aurora.Settings

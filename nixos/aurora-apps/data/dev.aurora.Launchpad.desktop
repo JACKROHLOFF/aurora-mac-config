@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Launchpad
+Comment=All your apps
+Exec=aurora-launchpad
+Icon=view-app-grid-symbolic
+Categories=System;
+StartupWMClass=dev.aurora.Launchpad

@@ -71,7 +71,10 @@ start_hint="To start Hyprland: if you're on the Mac's own screen, type exit and 
 
 # Inside the desktop already: reload it so the change shows right away.
 if [[ $mode == test || $mode == switch ]] && [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; then
-  /run/current-system/sw/bin/aurora-refresh || true
+  /run/current-system/sw/bin/aurora-desktop refresh --quiet || true
+  # Launchpad waits in the background; restart it so it runs the new version.
+  pkill -f '[.]aurora-launchpad-wrapped' || true
+  setsid -f aurora-launchpad --gapplication-service >/dev/null 2>&1 || true
   start_hint="The desktop has been refreshed. If something still looks old, log out and back in."
 fi
 
