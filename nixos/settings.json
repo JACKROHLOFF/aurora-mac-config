@@ -1,0 +1,18 @@
+{
+  "display": {
+    "scale": 2
+  },
+  "input": {
+    "keyboardLayout": "us",
+    "naturalScroll": true
+  },
+  "lock": {
+    "afterMinutes": 5
+  },
+  "battery": {
+    "chargeLimitPercent": null
+  },
+  "appearance": {
+    "accent": "7aa2f7"
+  }
+}

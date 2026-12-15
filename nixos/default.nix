@@ -1,0 +1,13 @@
+# Entry point of aurora-mac-config.
+#
+# apply.sh copies this folder to /etc/nixos/mac, and /etc/nixos/owner.nix
+# imports it. Edit the files here (in your home folder), never the copy.
+{ ... }:
+{
+  imports = [
+    ./claude-code.nix
+    ./desktop.nix
+    ./waybar.nix
+    ./mac.nix
+  ];
+}
