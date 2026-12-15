@@ -30,6 +30,7 @@
     "enabled": true
   },
   "windows": {
-    "titleBars": true
+    "titleBars": true,
+    "style": "overlapping"
   }
 }
