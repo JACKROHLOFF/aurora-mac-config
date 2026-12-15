@@ -33,7 +33,11 @@ ICON = {
     "controlCenter": "\U000f1542",
 }
 
-BUTTON_LAYOUT = "close,minimize,maximize:"
+# The buttons apps draw in their own title bar. With our title bars on, apps
+# get Hyprland's bar instead, so they show none (otherwise there would be two
+# sets). With them off, apps keep close and zoom; their own minimize button
+# can't work, because Hyprland ignores it (⌘M still minimizes).
+BUTTON_LAYOUT = {True: ":", False: "close,maximize:"}
 MOTION_SCALE = {"slow": 1.5, "normal": 1.0, "fast": 0.65}
 
 # libadwaita's own accent names, for apps like Files and Settings.
@@ -118,12 +122,14 @@ def hyprland(s, t):
             **{k: f"rgb({v})" for k, v in c.items()},
             "font": t["font"],
             "radius": t["radius"],
+            "control": t["control"],
             "cursor": t["cursor"]["theme"],
             "cursor_size": t["cursor"]["size"],
         },
         "derived": {
             "gaps_in": gaps_in,
             "gaps_out": gaps_out,
+            "own_title_bar": core.OWN_TITLE_BAR,
             "motion_scale": MOTION_SCALE.get(s["motion"]["speed"], 1.0),
             "lock_command": f"swaylock -f -c {c['base']}",
             "external_monitors": _external_monitors(s),
@@ -478,15 +484,40 @@ def gtk_accent(s, t):
     name = min(GNOME_ACCENTS, key=lambda n: sum((a - b) ** 2 for a, b in zip(GNOME_ACCENTS[n], rgb)))
     subprocess.run(["dconf", "write", "/org/gnome/desktop/interface/accent-color", f"'{name}'"],
                    check=False, stderr=subprocess.DEVNULL)
-    # Close, minimize and zoom on the left in apps that draw their own title
-    # bar (Chrome, Files). Written here too because a value saved earlier in
-    # the user's own dconf would hide the system default.
-    subprocess.run(["dconf", "write", "/org/gnome/desktop/wm/preferences/button-layout", f"'{BUTTON_LAYOUT}'"],
+    # Written here too because a value saved earlier in the user's own dconf
+    # would hide the system default.
+    layout = BUTTON_LAYOUT[bool(s["windows"]["titleBars"])]
+    subprocess.run(["dconf", "write", "/org/gnome/desktop/wm/preferences/button-layout", f"'{layout}'"],
                    check=False, stderr=subprocess.DEVNULL)
 
 
+CHROME_PREFS = core.HOME / ".config" / "google-chrome" / "Default" / "Preferences"
+
+
+def chrome_title_bar(s, t):
+    """Chrome draws its own title bar unless told to use the system's.
+
+    With our title bars on, Chrome uses ours, so its minimize button works.
+    Chrome rewrites this file when it quits, so it's only changed while
+    Chrome isn't running (at login, before Chrome starts).
+    """
+    if not CHROME_PREFS.is_file() or subprocess.run(
+            ["pgrep", "-f", "[/]chrome/chrome( |$)"], stdout=subprocess.DEVNULL).returncode == 0:
+        return
+    try:
+        prefs = json.loads(CHROME_PREFS.read_text())
+    except (OSError, json.JSONDecodeError):
+        return
+    browser = prefs.setdefault("browser", {})
+    want = not s["windows"]["titleBars"]  # Chrome's own frame only without ours
+    if browser.get("custom_chrome_frame") == want:
+        return
+    browser["custom_chrome_frame"] = want
+    CHROME_PREFS.write_text(json.dumps(prefs, separators=(",", ":")))
+
+
 GENERATORS = {
-    "hyprland": [hyprland],
+    "hyprland": [hyprland, chrome_title_bar],
     "bar": [bar, fuzzel],
     "dock": [dock],
     "notifications": [notifications],

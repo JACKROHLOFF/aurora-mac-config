@@ -28,7 +28,7 @@ Later changes refresh the desktop on their own. Full walkthrough: [docs/DAY-ONE.
 - **Notifications** slide in under the menu bar's right end and wait in Control Center until you click or clear them. Do Not Disturb keeps them quiet.
 - **The Mac's pointer** (black arrow, hand, text beam) everywhere.
 - **Settings** (⌘ ,): Wi-Fi, Bluetooth, Sound, Displays, Desktop & Dock, Menu Bar, Date & Time, Appearance, Animations, Notifications, Keyboard & Trackpad, Lock Screen, Battery, Touch ID and About. Everything happens inside Settings: joining hidden networks, pairing Bluetooth devices, per-app volume, arranging external screens and adding fingerprints.
-- **Windows** with red (close), yellow (minimize to the Dock) and green (zoom) buttons, the same in Chrome and Files. Choose how windows behave in Settings → Desktop & Dock: **overlapping** like macOS (zoom fills the screen, click again to go back), or **tiled** side by side (zoom gives the window its own desktop, so nothing hides behind it).
+- **Windows** with red (close), yellow (minimize to the Dock) and green (zoom) buttons on one title bar, the same in every app (Chrome and Files use ours, because Hyprland ignores an app's own minimize button). Choose how windows behave in Settings → Desktop & Dock: **overlapping** like macOS (every window floats and can be dragged by its title bar; zoom fills the space between the menu bar and the Dock without going full screen, click again to go back), or **tiled** side by side (zoom gives the window its own desktop, so nothing hides behind it).
 - **The clock follows your location**: the time zone is set from Wi-Fi location and changes when you travel.
 - **One look**: the same colours, spacing, rounding, font (Inter) and motion everywhere. Windows and desktops move on springs; popups grow out of what you clicked.
 - **Apps:** Chrome (the default browser), Files, Terminal, Claude Code.
@@ -48,7 +48,7 @@ Every choice lives in `nixos/settings.json`, and you can change it in three ways
 | `controlCenter.enabled` | Control Center, the menu-bar menus and Aurora's notifications (off: plain notifications) | on |
 | `windows.style` | `overlapping` (like macOS) or `tiled` (side by side) | overlapping |
 | `windows.titleBars`, `windows.gaps`, `windows.focusFollowsMouse` | Title bars, space between windows (`none`/`compact`/`comfortable`), focus follows the pointer | on, comfortable, on |
-| `appearance.accent`, `wallpaper`, `blur`, `shadows`, `roundedCorners` | The look | blue, nineish-catppuccin-mocha, on, on, on |
+| `appearance.accent`, `wallpaper`, `blur`, `shadows`, `roundedCorners` | The look | blue, poppies, on, on, on |
 | `motion.enabled`, `motion.speed` | Animations, and their speed (`slow`/`normal`/`fast`) | on, normal |
 | `input.keyboardLayout`, `naturalScroll`, `tapToClick`, `pointerSpeed`, `threeFingerSwipe` | Keyboard and trackpad | us, on, on, 0, on |
 | `lock.enabled`, `lock.afterMinutes`, `lock.beforeSleep` | Screen lock | on, 5, on |

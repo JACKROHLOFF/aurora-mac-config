@@ -185,13 +185,15 @@ anim("specialWorkspace", 4,   "spring", "slidevert")
 ---- TITLE BARS ----
 --------------------
 
--- Windows without their own title bar get one with Mac-style buttons on the
--- left: red closes, yellow minimizes to the Dock, green zooms (click again to
--- go back). Drag the bar to move a window; double-click it to zoom.
--- Settings → Desktop & Dock → Title bars turns them off.
+-- Every window gets a title bar with Mac-style buttons on the left: red
+-- closes, yellow minimizes to the Dock, green zooms (fills the space between
+-- the menu bar and the Dock; click again to go back). Drag the bar to move a
+-- window; double-click it to zoom. Settings → Desktop & Dock → Title bars
+-- turns them off.
 --
--- Every button, in our bars and in apps' own bars (Chrome, Files), goes
--- through `aurora-desktop window ...`, so they all behave the same way.
+-- Apps (Chrome, Files) get this bar instead of drawing their own buttons,
+-- because Hyprland ignores an app's own minimize button. Only our apps keep
+-- their own bar (D.own_title_bar); their buttons call aurora-desktop too.
 pcall(hl.plugin.load, hyprbars_plugin)
 local has_bars = hl.plugin.hyprbars ~= nil -- false if the plugin couldn't load
 
@@ -202,7 +204,7 @@ hl.config({
     plugin = {
         hyprbars = {
             enabled               = S.windows.titleBars,
-            bar_height            = 30,
+            bar_height            = theme.control,
             bar_color             = theme.mantle,
             ["col.text"]          = theme.text,
             bar_text_font         = theme.font,
@@ -469,13 +471,15 @@ for i = 1, 10 do
 end
 
 -- Arranging windows (macOS has no keys for these): ⌃⌥ arrows move between
--- windows, ⌃⌥V floats a window or tiles it again, ⌃⌥J stacks side-by-side
--- windows or puts them back.
+-- windows; in tiled style, ⌃⌥V floats a window or tiles it again, ⌃⌥J
+-- stacks side-by-side windows or puts them back.
 hl.bind("CTRL + ALT + left",  hl.dsp.focus({ direction = "left" }))
 hl.bind("CTRL + ALT + right", hl.dsp.focus({ direction = "right" }))
 hl.bind("CTRL + ALT + up",    hl.dsp.focus({ direction = "up" }))
 hl.bind("CTRL + ALT + down",  hl.dsp.focus({ direction = "down" }))
-hl.bind("CTRL + ALT + v",     hl.dsp.window.float({ action = "toggle" }))
+if not overlapping then
+    hl.bind("CTRL + ALT + v", hl.dsp.window.float({ action = "toggle" }))
+end
 hl.bind("CTRL + ALT + j",     hl.dsp.layout("togglesplit"))
 
 -- Scroll through desktops with ⌘; move a window by dragging with ⌃⌘ held
@@ -506,11 +510,12 @@ hl.bind("XF86AudioPrev",  hl.dsp.exec_cmd("playerctl previous"),   { locked = tr
 ------------------------
 
 -- Window style (Settings → Desktop & Dock → Windows):
---   overlapping: like macOS. Windows open centred at a comfortable size and
---                overlap; zoom fills the space between the menu bar and Dock.
+--   overlapping: like macOS. Every window floats: it opens centred at a
+--                comfortable size, and you can drag it anywhere by its title
+--                bar. Zoom fills the space between the menu bar and Dock.
 --   tiled:       windows sit side by side; zoom gives a window its own desktop.
--- ⌘V floats or tiles one window either way.
-if S.windows.style ~= "tiled" then
+local overlapping = S.windows.style ~= "tiled"
+if overlapping then
     hl.window_rule({
         name  = "overlapping-windows",
         match = { class = ".*" },
@@ -525,7 +530,30 @@ if S.windows.style ~= "tiled" then
     })
 end
 
--- Apps asking to minimize (Chrome's yellow button) go to the Dock like ours.
+-- In overlapping style, windows stay floating, so they can always be moved.
+-- Apps asking to be maximized (their own green button, or Chrome reopening
+-- "maximized") get our zoom instead: Hyprland's maximize is a kind of full
+-- screen, edge to edge, that can't be dragged.
+if overlapping then
+    hl.on("window.fullscreen", function (w)
+        if w and w.fullscreen == 1 then
+            hl.exec_cmd("aurora-desktop window zoom " .. w.address)
+        end
+    end)
+    -- Anything that still ended up tiled (switching from tiled style, or a
+    -- window that was maximized before) floats again, centred.
+    local function float_all()
+        for _, w in ipairs(hl.get_windows()) do
+            if w.mapped and not w.floating and w.fullscreen == 0 then
+                hl.exec_cmd("aurora-desktop window float " .. w.address)
+            end
+        end
+    end
+    hl.on("config.reloaded", float_all)
+    hl.on("hyprland.start", float_all)
+end
+
+-- A Dock asking to minimize a window sends it to the Dock like ours.
 hl.on("window.minimize", function (w, minimized)
     if w and minimized ~= false and minimized ~= 0 then
         hl.exec_cmd("aurora-desktop window minimize " .. w.address)
@@ -553,12 +581,11 @@ hl.window_rule({
     no_focus = true,
 })
 
--- Apps that draw their own title bar (Chrome, Files, Settings)
--- skip Hyprland's, so there's one bar, with the buttons on the left.
+-- Our own apps draw their own title bar, so they skip Hyprland's.
 if has_bars then
     hl.window_rule({
         name  = "own-title-bar",
-        match = { class = "^(google-chrome|org\\.gnome\\.Nautilus|dev\\.aurora\\..*)$" },
+        match = { class = D.own_title_bar },
         ["hyprbars:no_bar"] = true,
     })
 end

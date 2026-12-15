@@ -35,9 +35,10 @@ So that edges line up and nothing overlaps by accident:
 
 ## Windows
 
-- `windows.style`: `overlapping` floats every window (centred, 70% × 75% of the screen; dialogs keep their size); `tiled` uses dwindle.
-- All window buttons (hyprbars, and apps' own through dconf `button-layout` `close,minimize,maximize:`) go through `aurora-desktop window close|minimize|zoom`. Minimized windows wait on the special desktop `minimized`; `hyprland.lua` brings one back when it's focused (from the Dock). Zoom maximizes a floating window, and moves a tiled one to a free desktop (remembered in `~/.local/state/aurora/zoomed.json`).
-- Apps that draw their own title bar (Chrome, Files, `dev.aurora.*`) skip Hyprland's (hyprbars `no_bar` rule) and put their buttons on the left (dconf `button-layout`).
+- `windows.style`: `overlapping` floats every window (centred, 70% × 75% of the screen; dialogs keep their size) and keeps it floating (`aurora-desktop window float` on reload); `tiled` uses dwindle.
+- Hyprland 0.57 tells every app it is maximized (so they skip shadows) and ignores an app's own minimize request (xdg `set_minimized`). So every app except ours gets hyprbars, apps' own buttons are hidden (dconf `button-layout` `:`; Chrome's `browser.custom_chrome_frame` false, set at login while Chrome isn't running), and our apps' header bars answer the `window.*` actions themselves (`ui.header_bar`). An app's maximize request (Chrome reopens "maximized") is turned into our zoom by the `window.fullscreen` hook.
+- All window buttons (hyprbars, and our apps' header bars) go through `aurora-desktop window close|minimize|zoom`. Minimized windows wait on the special desktop `minimized`; `hyprland.lua` brings one back when it's focused (from the Dock). Zoom resizes a floating window to fill the usable area (monitor minus `reserved`, minus the gap, minus the title bar) and stays an ordinary floating window, never Hyprland's maximized mode; zoom again restores the old size. A tiled one moves to a free desktop. Both are remembered in `~/.local/state/aurora/zoomed.json`.
+- Only our apps (`core.OWN_TITLE_BAR`, `dev.aurora.*`) skip Hyprland's title bar (hyprbars `no_bar` rule). The bar is `theme.control` tall and sits above the window's reported position.
 
 ## Versions that matter
 

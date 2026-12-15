@@ -13,8 +13,9 @@
     "chargeLimitPercent": null
   },
   "appearance": {
-    "accent": "cba6f7",
-    "wallpaper": "nineish-catppuccin-mocha"
+    "accent": "fab387",
+    "roundedCorners": true,
+    "blur": true
   },
   "dock": {
     "enabled": true

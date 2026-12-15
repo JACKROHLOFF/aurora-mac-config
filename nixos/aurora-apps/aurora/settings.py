@@ -106,14 +106,14 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.sidebar.connect("row-selected", lambda _lb, row: row and self.show_page(row.page_id))
 
         side_view = Adw.ToolbarView()
-        side_view.add_top_bar(Adw.HeaderBar(show_title=False))
+        side_view.add_top_bar(ui.header_bar(show_title=False))
         side_view.set_content(Gtk.ScrolledWindow(child=self.sidebar, vexpand=True))
         side_page = Adw.NavigationPage(title="Settings", child=side_view)
 
         # Content
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=150)
         content_view = Adw.ToolbarView()
-        content_view.add_top_bar(Adw.HeaderBar())
+        content_view.add_top_bar(ui.header_bar())
         content_view.add_top_bar(self.banner)
         content_view.set_content(self.stack)
         self.content_page = Adw.NavigationPage(title="Settings", child=content_view)

@@ -5,6 +5,7 @@ stylesheet (accent colour, spacing, window buttons) and one feel of motion.
 """
 
 import os
+import subprocess
 import threading
 
 # The wrapper preloads gtk4-layer-shell (it must load before Wayland does) for
@@ -15,7 +16,7 @@ import gi  # noqa: E402
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from . import core  # noqa: E402
 
@@ -94,6 +95,27 @@ def install_css(css):
     Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), provider,
                                               Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
     return provider
+
+
+def header_bar(**props):
+    """An Adw.HeaderBar whose red, yellow and green buttons work like everyone else's.
+
+    GTK's own buttons ask the compositor, and Hyprland ignores a minimize
+    request. So the buttons' actions are answered here, before they reach the
+    window, and go through `aurora-desktop window` like Hyprland's title bars.
+    """
+    bar = Adw.HeaderBar(**props)
+    actions = Gio.SimpleActionGroup()
+    for name, what in (("close", "close"), ("minimize", "minimize"), ("toggle-maximized", "zoom")):
+        action = Gio.SimpleAction(name=name)
+        if name == "close":
+            action.connect("activate", lambda *_: bar.get_root().close())
+        else:
+            action.connect("activate", lambda *_, w=what: subprocess.Popen(
+                ["aurora-desktop", "window", w], start_new_session=True))
+        actions.add_action(action)
+    bar.insert_action_group("window", actions)
+    return bar
 
 
 def start_app():

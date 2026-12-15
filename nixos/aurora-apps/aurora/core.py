@@ -31,6 +31,12 @@ WALLPAPER_DIRS = [
 ]
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 
+# Apps that keep their own title bar instead of Hyprland's: ours, whose
+# buttons call `aurora-desktop window` themselves (ui.header_bar). Every other
+# app gets Hyprland's bar, because Hyprland ignores an app's own minimize
+# button.
+OWN_TITLE_BAR = r"^dev\.aurora\..*$"
+
 
 def defaults():
     with open(DEFAULTS_PATH) as f:

@@ -7,7 +7,7 @@
     aurora-desktop generate         only rewrite the config files
     aurora-desktop start|stop PART  start or stop one part
     aurora-desktop panel            open or close the Control Center
-    aurora-desktop window close|minimize|zoom [ADDRESS]
+    aurora-desktop window close|minimize|zoom|float [ADDRESS]
                                     the red, yellow and green window buttons
     aurora-desktop status wifi|bluetooth|dnd|notifications
     aurora-desktop switch wifi|bluetooth|dnd [on|off]
@@ -19,6 +19,7 @@ Parts: hyprland, bar, dock, notifications, wallpaper, idle.
 
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -189,20 +190,27 @@ def _bell():
 
 # --- window buttons ----------------------------------------------------------------
 #
-# Red, yellow and green, in our title bars and in apps' own (Chrome, Files),
-# all come here so they behave the same way:
+# Red, yellow and green, in our title bars, our apps' own, and the green
+# (maximize) button of any app, all come here so they behave the same way:
 #   close     closes the window.
 #   minimize  hides it in the Dock (the special "minimized" desktop); clicking
 #             it in the Dock brings it back (hyprland.lua calls `restore`).
-#   zoom      an overlapping window fills the space between the menu bar and
-#             the Dock; a tiled window moves to a desktop of its own, so its
+#   zoom      overlapping windows: the window grows to fill the space between
+#             the menu bar and the Dock, and stays an ordinary window (rounded,
+#             with its title bar, and you can still drag it). Zoom again to
+#             put it back where it was. Like macOS, not full screen.
+#             tiled windows: it moves to a desktop of its own, so its
 #             neighbours aren't hidden behind it. Zoom again to go back.
+#   float     overlapping windows only: makes a window that ended up tiled
+#             float again, centred at the usual size.
 
 ZOOMED = core.STATE / "zoomed.json"
 
 
-def _dispatch(lua):
-    subprocess.run(["hyprctl", "dispatch", lua], check=False, stdout=subprocess.DEVNULL)
+def _dispatch(*lua):
+    """Run Hyprland dispatchers, in order, in one go."""
+    code = "; ".join(f"hl.dispatch({d})" for d in lua)
+    subprocess.run(["hyprctl", "eval", code], check=False, stdout=subprocess.DEVNULL)
 
 
 def _window(address=None):
@@ -220,11 +228,87 @@ def _zoomed():
         return {}
 
 
+def _screen(w):
+    """The monitor a window is on, in logical pixels: (x, y, width, height, reserved)."""
+    monitors = core.hyprctl_json("monitors") or []
+    m = next((m for m in monitors if m["id"] == w.get("monitor")), monitors[0] if monitors else None)
+    if not m:
+        return 0, 0, 1728, 1117, [0, 0, 0, 0]
+    return m["x"], m["y"], round(m["width"] / m["scale"]), round(m["height"] / m["scale"]), m["reserved"]
+
+
+def _title_bar(w):
+    """Height of the title bar Hyprland draws above the window (0 if none)."""
+    s = core.load()
+    if not s["windows"]["titleBars"] or re.match(core.OWN_TITLE_BAR, w.get("class") or ""):
+        return 0
+    return core.theme()["control"]
+
+
+def _place(a, box):
+    x, y, width, height = box
+    # Resizing keeps the centre, so size first, then position.
+    _dispatch(f"hl.dsp.window.float({{ action = 'enable', window = '{a}' }})",
+              f"hl.dsp.window.resize({{ x = {width}, y = {height}, window = '{a}' }})",
+              f"hl.dsp.window.move({{ x = {x}, y = {y}, window = '{a}' }})")
+
+
+def _usable(w):
+    """The space between the menu bar and the Dock, with the usual gap at every side."""
+    mx, my, mw, mh, (left, top, right, bottom) = _screen(w)
+    s, t = core.load(), core.theme()
+    edge = generate._gaps(s, t)[1] + 1  # the gap, plus the 1 px border
+    bar = _title_bar(w)
+    return [mx + left + edge, my + top + edge + bar,
+            mw - left - right - 2 * edge, mh - top - bottom - 2 * edge - bar]
+
+
+def _usual(w):
+    """Where a new window opens: centred, 70% x 75% of the usable space."""
+    x, y, width, height = _usable(w)
+    nw, nh = round(width * 0.7), round(height * 0.75)
+    return [x + (width - nw) // 2, y + (height - nh) // 2, nw, nh]
+
+
+def _zoom_floating(w, a, zoomed):
+    if w.get("fullscreen"):
+        # The app asked Hyprland to maximize it (its own green button, or
+        # Chrome reopening "maximized"). Undo that; we zoom our own way.
+        _dispatch(f"hl.dsp.window.fullscreen({{ mode = 'maximized', action = 'unset', window = '{a}' }})")
+        w = _window(w["address"]) or w
+    here = [*w["at"], *w["size"]]
+    full = _usable(w)
+    entry = zoomed.get(w["address"])
+    near = lambda p, q: all(abs(i - j) <= 2 for i, j in zip(p, q))
+    if isinstance(entry, dict) and w["floating"] and near(here, entry.get("box", [])):
+        zoomed.pop(w["address"])
+        _place(a, entry.get("before") or _usual(w))
+    else:
+        before = here if w["floating"] and not near(here, full) else None
+        zoomed[w["address"]] = {"box": full, "before": before}
+        _place(a, full)
+
+
+def _zoom_tiled(w, a, zoomed):
+    if w["address"] in zoomed:
+        # Back to the desktop it came from, beside its neighbours.
+        back = zoomed.pop(w["address"])
+        _dispatch(f"hl.dsp.window.fullscreen({{ mode = 'maximized', action = 'unset', window = '{a}' }})",
+                  f"hl.dsp.window.move({{ workspace = {back}, window = '{a}' }})")
+    else:
+        used = {ws["id"] for ws in core.hyprctl_json("workspaces") or [] if ws["id"] > 0}
+        free = next(i for i in range(1, 100) if i not in used)
+        zoomed[w["address"]] = w["workspace"]["id"]
+        _dispatch(f"hl.dsp.window.move({{ workspace = {free}, window = '{a}' }})",
+                  f"hl.dsp.window.fullscreen({{ mode = 'maximized', action = 'set', window = '{a}' }})")
+
+
 def window(action, address=None):
     w = _window(address)
     if not w:
         return
     a = f"address:{w['address']}"
+    overlapping = core.load()["windows"]["style"] != "tiled"
     if action == "close":
         _dispatch(f"hl.dsp.window.close({{ window = '{a}' }})")
     elif action == "minimize":
@@ -236,26 +320,20 @@ def window(action, address=None):
             if m.get("specialWorkspace", {}).get("name") == "special:minimized":
                 _dispatch("hl.dsp.workspace.toggle_special('minimized')")
         _dispatch(f"hl.dsp.focus({{ window = '{a}' }})")
+    elif action == "float":
+        if overlapping and not w["floating"] and not w.get("fullscreen"):
+            _place(a, _usual(w))
     elif action == "zoom":
         zoomed = _zoomed()
-        if w["floating"]:
-            _dispatch(f"hl.dsp.window.fullscreen({{ mode = 'maximized', action = 'toggle', window = '{a}' }})")
-        elif w["address"] in zoomed:
-            # Back to the desktop it came from, beside its neighbours.
-            back = zoomed.pop(w["address"])
-            _dispatch(f"hl.dsp.window.fullscreen({{ mode = 'maximized', action = 'unset', window = '{a}' }})")
-            _dispatch(f"hl.dsp.window.move({{ workspace = {back}, window = '{a}' }})")
+        if overlapping:
+            _zoom_floating(w, a, zoomed)
         else:
-            used = {ws["id"] for ws in core.hyprctl_json("workspaces") or [] if ws["id"] > 0}
-            free = next(i for i in range(1, 100) if i not in used)
-            zoomed[w["address"]] = w["workspace"]["id"]
-            _dispatch(f"hl.dsp.window.move({{ workspace = {free}, window = '{a}' }})")
-            _dispatch(f"hl.dsp.window.fullscreen({{ mode = 'maximized', action = 'set', window = '{a}' }})")
+            _zoom_tiled(w, a, zoomed)
         live = {c["address"] for c in core.hyprctl_json("clients") or []}
         ZOOMED.parent.mkdir(parents=True, exist_ok=True)
         ZOOMED.write_text(json.dumps({k: v for k, v in zoomed.items() if k in live}))
     else:
-        raise SystemExit("Usage: aurora-desktop window close|minimize|zoom [ADDRESS]")
+        raise SystemExit("Usage: aurora-desktop window close|minimize|zoom|float [ADDRESS]")
 
 
 def _switch(what, on):
