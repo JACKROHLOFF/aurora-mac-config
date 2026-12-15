@@ -9,6 +9,13 @@ This is the owner's NixOS configuration for a 16-inch MacBook Pro (M4 Pro, board
 - Edit files in this repository only, never `/etc/nixos/mac`, which apply.sh overwrites.
 - `nixos/settings.json` holds the choices a future settings app will edit. Modules read it with `builtins.fromJSON`. Keep user-facing choices there rather than hard-coded.
 
+## One system, not separate parts
+
+- Colours, rounding, fonts, cursor and motion live in `nixos/theme.nix`. Every part takes them from there: Hyprland gets them through the `theme` Lua table (`desktop.nix` → `luaSettings`), GTK stylesheets through `theme.gtkColors` (`@accent`, `@base`...). Don't hard-code a colour in one part.
+- Motion: Hyprland uses the springs in `hyprland.lua` (`spring`, `glide`); GTK can only use curves, so CSS uses `theme.motion.curve`. Keep animations few and light.
+- Each desktop part starts from a small `aurora-*` command (`aurora-bar`, `aurora-wallpaper`, `aurora-notifications`). `aurora-refresh` restarts them, and `apply.sh` runs it, so changes show without logging out. A new part should get its own `aurora-*` starter and a line in `aurora-refresh`.
+- `hyprctl` reads `-c` and `-s` inside a quoted argument as its own flags. To start something with arguments from `hyprctl dispatch`, wrap it in a script.
+
 ## Versions that matter
 
 - NixOS packages are pinned by Aurora's flake (nixpkgs `1d060086d60c`, November 2026). Check option and package names against that revision, not current nixpkgs.

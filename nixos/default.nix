@@ -5,6 +5,7 @@
 { ... }:
 {
   imports = [
+    ./unfree.nix
     ./claude-code.nix
     ./desktop.nix
     ./waybar.nix

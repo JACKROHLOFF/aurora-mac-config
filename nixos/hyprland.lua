@@ -1,13 +1,15 @@
 -- Hyprland for the 16-inch MacBook Pro (M4 Pro) on Aurora NixOS.
 --
--- desktop.nix puts a `settings` table (from settings.json) above this file.
+-- desktop.nix puts `settings` (from settings.json), `theme` (from theme.nix)
+-- and `hyprbars_plugin` above this file.
 -- Hyprland 0.57 reads Lua: https://wiki.hypr.land/configuring/
 -- Super is the Command (⌘) key.
 
 local terminal = "foot"
 local launcher = "fuzzel"
-local browser  = "firefox"
-local lock     = "swaylock -f -c 1e1e2e"
+local browser  = "google-chrome-stable"
+local files    = "nautilus --new-window"
+local lock     = "swaylock -f -c " .. theme.base:match("%x+")
 
 
 ------------------
@@ -37,11 +39,15 @@ hl.monitor({
 ---- AUTOSTART ----
 -------------------
 
+-- aurora-wallpaper, aurora-bar and aurora-notifications come from
+-- desktop.nix; aurora-refresh restarts them after a change.
 hl.on("hyprland.start", function ()
-    hl.exec_cmd("waybar -c /etc/xdg/waybar/config -s /etc/xdg/waybar/style.css")
-    hl.exec_cmd("mako")
-    hl.exec_cmd("nm-applet --indicator")
-    hl.exec_cmd("blueman-applet")
+    hl.exec_cmd("aurora-wallpaper")
+    hl.exec_cmd("aurora-bar")
+    hl.exec_cmd("aurora-notifications")
+    -- Runs in the background to ask for Wi-Fi passwords. No tray icon: the
+    -- bar already shows Wi-Fi.
+    hl.exec_cmd("nm-applet")
     hl.exec_cmd("swayidle -w timeout " .. settings.lock_after_seconds .. " '" .. lock .. "' before-sleep '" .. lock .. "'")
 end)
 
@@ -50,22 +56,26 @@ end)
 ---- ENVIRONMENT VARIABLES ----
 -------------------------------
 
-hl.env("XCURSOR_SIZE", "24")
-hl.env("HYPRCURSOR_SIZE", "24")
+-- The normal arrow cursor, the same in every app.
+hl.env("XCURSOR_THEME", theme.cursor)
+hl.env("XCURSOR_SIZE", tostring(theme.cursor_size))
+hl.env("HYPRCURSOR_SIZE", tostring(theme.cursor_size))
 
 
 -----------------------
 ---- LOOK AND FEEL ----
 -----------------------
 
+-- Colours, rounding and fonts come from theme.nix, the same values the top
+-- bar and apps use.
 hl.config({
     general = {
-        gaps_in     = 4,
-        gaps_out    = 8,
-        border_size = 2,
+        gaps_in     = 5,
+        gaps_out    = 10,
+        border_size = 1,
         col = {
-            active_border   = settings.accent,
-            inactive_border = "rgba(595959aa)",
+            active_border   = theme.accent,
+            inactive_border = theme.surface,
         },
         resize_on_border = true,
         allow_tearing    = false,
@@ -73,17 +83,19 @@ hl.config({
     },
 
     decoration = {
-        rounding       = 10,
+        rounding       = theme.radius,
         rounding_power = 2,
+        -- A soft shadow under every window, like macOS.
         shadow = {
             enabled      = true,
-            range        = 4,
+            range        = 18,
             render_power = 3,
-            color        = 0xee1a1a1a,
+            color        = 0x55000000,
         },
+        -- Blur stays cheap: one pass, only behind see-through things.
         blur = {
             enabled = true,
-            size    = 3,
+            size    = 4,
             passes  = 1,
         },
     },
@@ -105,9 +117,38 @@ hl.config({
     misc = {
         force_default_wallpaper = 0,
         disable_hyprland_logo   = true,
-        background_color        = 0xff1e1e2e,
+        background_color        = theme.base,
+        focus_on_activate       = true, -- an app asking for attention comes forward
     },
 })
+
+
+----------------
+---- MOTION ----
+----------------
+
+-- Things move on springs, so they speed up and settle naturally instead of
+-- following a fixed timer. Kept few and light.
+--
+-- `spring`: windows opening, moving and resizing. Slightly under-damped, so
+--           a window lands with the smallest settle.
+-- `glide`:  desktops sliding sideways, critically damped (no bounce), like a
+--           three-finger swipe on a Mac.
+-- `out`:    fades and colour changes, a quick start that eases off.
+hl.curve("spring", { type = "spring", mass = 1, stiffness = 280, damping = 27 })
+hl.curve("glide",  { type = "spring", mass = 1, stiffness = 210, damping = 29 })
+hl.curve("out",    { type = "bezier", points = { {0.22, 1}, {0.36, 1} } })
+
+hl.animation({ leaf = "global",        enabled = true, speed = 6,   bezier = "out" })
+hl.animation({ leaf = "windows",       enabled = true, speed = 5,   spring = "spring" })
+hl.animation({ leaf = "windowsIn",     enabled = true, speed = 4.5, spring = "spring", style = "popin 92%" })
+hl.animation({ leaf = "windowsOut",    enabled = true, speed = 2.5, bezier = "out",    style = "popin 92%" })
+hl.animation({ leaf = "border",        enabled = true, speed = 4,   bezier = "out" })
+hl.animation({ leaf = "fade",          enabled = true, speed = 3,   bezier = "out" })
+hl.animation({ leaf = "layersIn",      enabled = true, speed = 3.5, spring = "spring", style = "popin 96%" })
+hl.animation({ leaf = "layersOut",     enabled = true, speed = 2,   bezier = "out",    style = "fade" })
+hl.animation({ leaf = "workspaces",    enabled = true, speed = 5,   spring = "glide",  style = "slide" })
+hl.animation({ leaf = "specialWorkspace", enabled = true, speed = 4, spring = "spring", style = "slidevert" })
 
 
 --------------------
@@ -119,27 +160,32 @@ hl.config({
 -- move a floating window; double-click it to fill the screen.
 hl.plugin.load(hyprbars_plugin)
 
+local fill_screen = [[hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = "maximized", action = "toggle" })']]
+
 hl.config({
     plugin = {
         hyprbars = {
-            bar_height            = 28,
-            bar_color             = "rgb(181825)",
-            ["col.text"]          = "rgb(cdd6f4)",
-            bar_text_font         = "Noto Sans",
+            bar_height            = 30,
+            bar_color             = theme.mantle,
+            ["col.text"]          = theme.text,
+            bar_text_font         = theme.font,
             bar_text_size         = 11,
+            bar_text_weight       = "medium",
             bar_buttons_alignment = "left",
-            bar_padding           = 10,
+            bar_padding           = 12,
             bar_button_padding    = 8,
             bar_part_of_window    = true,
             bar_precedence_over_border = true,
             icon_on_hover         = true,
-            on_double_click       = [[hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = "maximized", action = "toggle" })']],
+            -- Buttons go grey on windows you aren't using, as on macOS.
+            inactive_button_color = theme.surface,
+            on_double_click       = fill_screen,
         },
     },
 })
 
 hl.plugin.hyprbars.add_button({
-    bg_color = "rgb(ff5f57)",
+    bg_color = theme.close,
     fg_color = "rgb(4d0000)",
     size     = 13,
     icon     = "✕",
@@ -147,11 +193,11 @@ hl.plugin.hyprbars.add_button({
 })
 
 hl.plugin.hyprbars.add_button({
-    bg_color = "rgb(28c840)",
+    bg_color = theme.zoom,
     fg_color = "rgb(003d00)",
     size     = 13,
     icon     = "+",
-    action   = [[hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = "maximized", action = "toggle" })']],
+    action   = fill_screen,
 })
 
 
@@ -172,7 +218,8 @@ hl.config({
     },
 })
 
--- Three-finger swipe left and right switches workspaces.
+-- Three-finger swipe left and right switches desktops; the desktop follows
+-- your fingers and glides the rest of the way.
 hl.gesture({
     fingers   = 3,
     direction = "horizontal",
@@ -189,6 +236,7 @@ local mod = "SUPER"
 hl.bind(mod .. " + Return", hl.dsp.exec_cmd(terminal))
 hl.bind(mod .. " + Space",  hl.dsp.exec_cmd(launcher))
 hl.bind(mod .. " + B",      hl.dsp.exec_cmd(browser))
+hl.bind(mod .. " + E",      hl.dsp.exec_cmd(files))
 hl.bind(mod .. " + Q",      hl.dsp.window.close())
 hl.bind(mod .. " + V",      hl.dsp.window.float({ action = "toggle" }))
 hl.bind(mod .. " + J",      hl.dsp.layout("togglesplit"))
@@ -205,14 +253,14 @@ hl.bind(mod .. " + right", hl.dsp.focus({ direction = "right" }))
 hl.bind(mod .. " + up",    hl.dsp.focus({ direction = "up" }))
 hl.bind(mod .. " + down",  hl.dsp.focus({ direction = "down" }))
 
--- Workspaces 1 to 10 (key 0 is 10); add Shift to move the window there.
+-- Desktops 1 to 10 (key 0 is 10); add Shift to move the window there.
 for i = 1, 10 do
     local key = i % 10
     hl.bind(mod .. " + " .. key,         hl.dsp.focus({ workspace = i }))
     hl.bind(mod .. " + SHIFT + " .. key, hl.dsp.window.move({ workspace = i }))
 end
 
--- Scroll through workspaces; drag windows with ⌘ + click, resize with ⌘ + right-click.
+-- Scroll through desktops; drag windows with ⌘ + click, resize with ⌘ + right-click.
 hl.bind(mod .. " + mouse_down", hl.dsp.focus({ workspace = "e+1" }))
 hl.bind(mod .. " + mouse_up",   hl.dsp.focus({ workspace = "e-1" }))
 hl.bind(mod .. " + mouse:272",  hl.dsp.window.drag(),   { mouse = true })
@@ -259,9 +307,10 @@ hl.window_rule({
     no_focus = true,
 })
 
--- Settings windows open floating, like small macOS panels.
+-- Settings windows open floating and centred, like small macOS panels.
 hl.window_rule({
-    name  = "float-settings-tools",
-    match = { class = "^(com.saivert.pwvucontrol|nm-connection-editor|blueman-manager|nwg-displays)$" },
-    float = true,
+    name   = "float-settings-tools",
+    match  = { class = "^(com.saivert.pwvucontrol|nm-connection-editor|blueman-manager|nwg-displays)$" },
+    float  = true,
+    center = true,
 })

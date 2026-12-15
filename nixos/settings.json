@@ -13,6 +13,7 @@
     "chargeLimitPercent": null
   },
   "appearance": {
-    "accent": "7aa2f7"
+    "accent": "7aa2f7",
+    "wallpaper": "nineish-catppuccin-mocha"
   }
 }

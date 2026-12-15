@@ -68,6 +68,13 @@ else
 fi
 
 start_hint="To start Hyprland: if you're on the Mac's own screen, type exit and log in again."
+
+# Inside the desktop already: reload it so the change shows right away.
+if [[ $mode == test || $mode == switch ]] && [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; then
+  /run/current-system/sw/bin/aurora-refresh || true
+  start_hint="The desktop has been refreshed. If something still looks old, log out and back in."
+fi
+
 case $mode in
   test)
     echo "Applied until the next restart. $start_hint"
