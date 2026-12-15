@@ -31,7 +31,7 @@ Later changes refresh the desktop on their own. Full walkthrough: [docs/DAY-ONE.
 - **Windows** with red (close), yellow (minimize to the Dock) and green (zoom) buttons on one title bar, the same in every app (Chrome and Files use ours, because Hyprland ignores an app's own minimize button). Choose how windows behave in Settings → Desktop & Dock: **overlapping** like macOS (every window floats and can be dragged by its title bar; zoom fills the space between the menu bar and the Dock without going full screen, click again to go back), or **tiled** side by side (zoom gives the window its own desktop, so nothing hides behind it).
 - **The clock follows your location**: the time zone is set from Wi-Fi location and changes when you travel.
 - **One look**: the same colours, spacing, rounding, font (Inter) and motion everywhere. Windows and desktops move on springs; popups grow out of what you clicked.
-- **Apps:** Chrome (the default browser), Files, Terminal, Claude Code, and the Claude desktop app (chat, Cowork and Claude Code in a window). A password keyring keeps apps signed in.
+- **Apps:** Chrome (the default browser), Files, Terminal, Image Viewer (pictures), Celluloid (videos and music), Text Editor, Claude Code, and the Claude desktop app (chat, Cowork and Claude Code in a window). A password keyring keeps apps signed in.
 
 ## Turning things on and off
 

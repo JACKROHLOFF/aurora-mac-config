@@ -67,12 +67,20 @@ in
 
   environment.systemPackages = with pkgs; [
     aurora-apps # aurora-desktop, Settings, Launchpad, Control Center
-    google-chrome # web browser (the default)
+    # Web browser (the default). It keeps passwords and sign-ins in the
+    # keyring, so they're encrypted with your login password.
+    (google-chrome.override { commandLineArgs = "--password-store=gnome-libsecret"; })
     nautilus # Files
+    loupe # pictures (Image Viewer)
+    celluloid # videos and music
+    gnome-text-editor # plain text files
     foot # terminal
     waybar # menu bar
     nwg-dock-hyprland # Dock
-    mako # plain notifications, when the Control Center is off (it shows them otherwise)
+    # Plain notifications, when the Control Center is off (it shows them
+    # otherwise). Without its D-Bus file, so it can't start by itself and
+    # take notifications away from the Control Center.
+    (mako.overrideAttrs (o: { postInstall = (o.postInstall or "") + "rm -rf $out/share/dbus-1"; }))
     hyprpaper # wallpaper
     fuzzel # quick app search (⌥⌘Space) and "are you sure?" prompts
     swaylock # lock screen
@@ -102,7 +110,14 @@ in
     "application/pdf"
   ] (_: "google-chrome.desktop") // {
     "inode/directory" = "org.gnome.Nautilus.desktop";
-  };
+  }
+  // lib.genAttrs [ "image/png" "image/jpeg" "image/gif" "image/webp" "image/heic" "image/avif" "image/tiff" "image/bmp" "image/svg+xml" ]
+    (_: "org.gnome.Loupe.desktop")
+  // lib.genAttrs [ "video/mp4" "video/quicktime" "video/webm" "video/x-matroska" "video/mpeg"
+                    "audio/mpeg" "audio/mp4" "audio/flac" "audio/ogg" "audio/x-wav" "audio/aac" ]
+    (_: "io.github.celluloid_player.Celluloid.desktop")
+  // lib.genAttrs [ "text/plain" "text/markdown" "application/json" "text/x-log" ]
+    (_: "org.gnome.TextEditor.desktop");
 
   # One look for every app: dark, the same icons, cursor and font. GTK apps
   # read these from dconf.
@@ -142,6 +157,18 @@ in
   # It opens with your login password when you log in.
   services.gnome.gnome-keyring.enable = true;
   security.pam.services.login.enableGnomeKeyring = true;
+
+  # Asks for your password when an app needs permission (mounting a drive,
+  # installing a printer). Without it those requests fail without a word.
+  systemd.packages = [ pkgs.hyprpolkitagent ];
+  systemd.user.services.hyprpolkitagent.wantedBy = [ "graphical-session.target" ];
+
+  # Printing: printers on your network (AirPrint) show up by themselves.
+  services.printing.enable = true;
+  services.avahi = {
+    enable = true;
+    nssmdns4 = true;
+  };
 
   # File open and save dialogs, for Chrome and other apps.
   xdg.portal.extraPortals = [ pkgs.xdg-desktop-portal-gtk ];
