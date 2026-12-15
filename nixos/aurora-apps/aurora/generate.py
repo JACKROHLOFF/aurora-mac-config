@@ -133,6 +133,9 @@ def hyprland(s, t):
             "motion_scale": MOTION_SCALE.get(s["motion"]["speed"], 1.0),
             "lock_command": f"swaylock -f -c {c['base']}",
             "external_monitors": _external_monitors(s),
+            "outline_width": t["outline"]["width"],
+            "outline_gradient": t["outline"]["gradient"],
+            "outline_turning": t["outline"]["turning"],
         },
     }
     _write(core.STATE / "settings.lua",
@@ -243,7 +246,7 @@ def bar(s, t):
   transition: background {t['motion']['fast']} {t['motion']['curve']}, color {t['motion']['fast']} {t['motion']['curve']};
 }}
 
-window#waybar {{ background: @base; color: @text; }}
+window#waybar {{ background: @menuBar; color: @text; }}
 /* Both ends sit `edge` from the screen, like everything else. */
 .modules-left {{ margin-left: {t['edge']}px; }}
 .modules-right {{ margin-right: {t['edge']}px; }}
@@ -288,7 +291,7 @@ window#waybar.empty #window {{ padding: 0; margin: 0; }}
 
 /* Tray menus (from other apps) in the same style as Aurora's popups. */
 menu {{
-  background: @base;
+  background: @panels;
   border: 1px solid @surface;
   border-radius: {t['radius']}px;
   padding: {sp['xs']}px;
@@ -296,7 +299,7 @@ menu {{
 menu menuitem {{ min-height: {t['control']}px; padding: 0 {sp['md']}px; border-radius: {t['radius'] - sp['xs']}px; color: @text; }}
 menu menuitem:hover {{ background: @accent; color: @crust; }}
 menu separator {{ background: @surface; min-height: 1px; margin: {sp['xs']}px {sp['sm']}px; }}
-tooltip {{ background: @base; border: 1px solid @surface; border-radius: {t['radiusSmall']}px; }}
+tooltip {{ background: @panels; border: 1px solid @surface; border-radius: {t['radiusSmall']}px; }}
 """
 
     d = core.STATE / "waybar"
@@ -332,7 +335,7 @@ def dock(s, t):
     outer = t["radius"] + sp["sm"]  # nested corners: icon radius + padding
     css = core.gtk_colors(t) + f"""
 window {{
-  background: alpha(@base, 0.82);
+  background: alpha(@dock, 0.82);
   border: 1px solid alpha(@surfaceHigh, 0.6);
   border-radius: {outer}px;
 }}
@@ -413,7 +416,7 @@ def notifications(s, t):
     r = t["radius"]
     # Plain notifications for when the Control Center is turned off.
     mako = f"""font={t['font']} 10
-background-color=#{c['base']}f2
+background-color=#{c['panels']}f2
 text-color=#{c['text']}
 border-color=#{c['surface']}
 border-size=1
@@ -465,7 +468,7 @@ line-height={t['control']}
 layer=overlay
 
 [colors]
-background={c['base']}f2
+background={c['panels']}f2
 text={c['text']}ff
 prompt={c['subtext']}ff
 input={c['text']}ff

@@ -49,6 +49,8 @@ Every choice lives in `nixos/settings.json`, and you can change it in three ways
 | `windows.style` | `overlapping` (like macOS) or `tiled` (side by side) | overlapping |
 | `windows.titleBars`, `windows.gaps`, `windows.focusFollowsMouse` | Title bars, space between windows (`none`/`compact`/`comfortable`), focus follows the pointer | on, comfortable, on |
 | `appearance.accent`, `wallpaper`, `blur`, `shadows`, `roundedCorners` | The look | blue, poppies, on, on, on |
+| `appearance.colors.outline`, `outlineEnd`, `outlineTurning`, `outlineWidth` | The window outline: its colour, a second colour for a gradient, whether the gradient slowly turns, thickness 1–3 | the accent, none, off, 1 |
+| `appearance.colors.titleBar`, `menuBar`, `dock`, `panels` | Backgrounds of title bars, the menu bar, the Dock, and menus / Control Center / notifications | the theme's (empty = automatic) |
 | `motion.enabled`, `motion.speed` | Animations, and their speed (`slow`/`normal`/`fast`) | on, normal |
 | `input.keyboardLayout`, `naturalScroll`, `tapToClick`, `pointerSpeed`, `threeFingerSwipe` | Keyboard and trackpad | us, on, on, 0, on |
 | `lock.enabled`, `lock.afterMinutes`, `lock.beforeSleep` | Screen lock | on, 5, on |

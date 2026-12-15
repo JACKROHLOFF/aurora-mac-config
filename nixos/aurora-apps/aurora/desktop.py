@@ -257,7 +257,7 @@ def _usable(w):
     """The space between the menu bar and the Dock, with the usual gap at every side."""
     mx, my, mw, mh, (left, top, right, bottom) = _screen(w)
     s, t = core.load(), core.theme()
-    edge = generate._gaps(s, t)[1] + 1  # the gap, plus the 1 px border
+    edge = generate._gaps(s, t)[1] + t["outline"]["width"]  # the gap, plus the outline
     bar = _title_bar(w)
     return [mx + left + edge, my + top + edge + bar,
             mw - left - right - 2 * edge, mh - top - bottom - 2 * edge - bar]

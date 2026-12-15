@@ -69,14 +69,14 @@ window:backdrop windowcontrols > button > image {{ background: #{c['surfaceHigh'
 /* Popups: a transparent full-screen layer holding one card. */
 window.aurora-popup {{ background: transparent; }}
 .popup-card {{
-  background: alpha(@base, 0.985);
+  background: alpha(@panels, 0.985);
   border: 1px solid alpha(@surfaceHigh, 0.7);
   border-radius: {r}px;
   padding: {sp['xs']}px;
   color: @text;
   box-shadow: 0 8px 28px alpha(black, 0.35);
 }}
-.popup-card.solid {{ background: @base; }}
+.popup-card.solid {{ background: @panels; }}
 .popup-card .section {{ background: alpha(@surface, 0.7); border-radius: {inner}px; padding: {sp['sm']}px; }}
 .popup-card .row {{
   min-height: {t['control']}px; padding: 0 {sp['sm']}px; border-radius: {inner - sp['xs']}px;

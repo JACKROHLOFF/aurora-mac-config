@@ -72,7 +72,17 @@
       "wallpaper": "poppies",
       "blur": true,
       "shadows": true,
-      "roundedCorners": true
+      "roundedCorners": true,
+      "colors": {
+        "outline": null,
+        "outlineEnd": null,
+        "outlineTurning": false,
+        "outlineWidth": 1,
+        "titleBar": null,
+        "menuBar": null,
+        "dock": null,
+        "panels": null
+      }
     },
     "motion": {
       "enabled": true,

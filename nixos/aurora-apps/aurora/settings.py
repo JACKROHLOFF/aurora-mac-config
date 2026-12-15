@@ -737,6 +737,8 @@ class SettingsWindow(Adw.ApplicationWindow):
         row.add_suffix(box)
         g.add(row)
 
+        self._page_colours(page)
+
         wg = self.group(page, "Wallpaper")
         flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=4, min_children_per_line=2,
                            row_spacing=8, column_spacing=8, homogeneous=True, margin_top=6)
@@ -764,6 +766,78 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.switch(fx, "See-through blur", "appearance.blur", "Behind Launchpad and other see-through surfaces")
         self.switch(fx, "Window shadows", "appearance.shadows")
         self.switch(fx, "Rounded corners", "appearance.roundedCorners")
+
+    def _colour_row(self, group, title, key, subtitle=None, automatic=True):
+        """A colour of your own, or "Automatic" to follow the theme."""
+        name = key.rsplit(".", 1)[1]
+        row = Adw.ActionRow(title=title, subtitle=subtitle or "")
+        button = Gtk.ColorDialogButton(dialog=Gtk.ColorDialog(with_alpha=False, title=title),
+                                       valign=Gtk.Align.CENTER)
+        auto = Gtk.Button(label="Automatic", valign=Gtk.Align.CENTER, css_classes=["flat"])
+        quiet = {"on": False}
+
+        def show():
+            # What it looks like now: your colour, or the theme's.
+            quiet["on"] = True
+            rgba = Gdk.RGBA()
+            rgba.parse("#" + core.theme(self.s)["colors"][name])
+            button.set_rgba(rgba)
+            auto.set_sensitive(bool(core.get(self.s, key)))
+            quiet["on"] = False
+
+        def picked(b, _p):
+            if quiet["on"]:
+                return
+            c = b.get_rgba()
+            hexv = "".join(f"{round(v * 255):02x}" for v in (c.red, c.green, c.blue))
+            self.change(key, hexv, title)
+            auto.set_sensitive(True)
+
+        def automatic(_b):
+            self.change(key, None, f"{title}: automatic")
+            show()
+        button.connect("notify::rgba", picked)
+        auto.connect("clicked", automatic)
+        show()
+        if automatic:
+            row.add_suffix(auto)
+        row.add_suffix(button)
+        group.add(row)
+        return row
+
+    def _page_colours(self, page):
+        k = "appearance.colors."
+        g = self.group(page, "Window Outline",
+                       "The line around the window you're using. Automatic follows the accent colour.")
+        self._colour_row(g, "Colour", k + "outline")
+        gradient = Adw.SwitchRow(title="Gradient", subtitle="Blend into a second colour around the window",
+                                 active=bool(core.get(self.s, k + "outlineEnd")))
+        g.add(gradient)
+        end = self._colour_row(g, "Second colour", k + "outlineEnd", automatic=False)
+        turning = self.switch(g, "Slowly turning", k + "outlineTurning", "The gradient circles the window")
+        self.choice(g, "Thickness", k + "outlineWidth", [("Thin", 1), ("Medium", 2), ("Thick", 3)])
+
+        def gradient_changed(r, _p):
+            on = r.get_active()
+            if on and not core.get(self.s, k + "outlineEnd"):
+                # Start from a colour that differs from the first one.
+                first = core.theme(self.s)["colors"]["outline"]
+                accents = [h for h in core.defaults()["accents"].values() if h != first]
+                self.change(k + "outlineEnd", accents[0], "Outline gradient")
+            elif not on:
+                self.change(k + "outlineEnd", None, "Outline gradient off")
+            self._rebuild_page("appearance")
+        gradient.connect("notify::active", gradient_changed)
+        end.set_visible(gradient.get_active())
+        turning.set_visible(gradient.get_active())
+
+        ui_g = self.group(page, "Interface Colours",
+                          "Backgrounds of the parts around your windows. Automatic keeps the theme's.")
+        self._colour_row(ui_g, "Title bars", k + "titleBar")
+        self._colour_row(ui_g, "Menu bar", k + "menuBar")
+        self._colour_row(ui_g, "Dock", k + "dock")
+        self._colour_row(ui_g, "Menus and Control Center", k + "panels",
+                         "Also notifications and the App Library")
 
     def _pick_wallpaper(self):
         dialog = Gtk.FileDialog(title="Choose a Wallpaper")

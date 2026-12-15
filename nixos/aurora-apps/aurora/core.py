@@ -98,7 +98,27 @@ def theme(settings=None):
     """The shared look, with the owner's accent colour."""
     settings = settings or load()
     t = copy.deepcopy(defaults()["theme"])
-    t["colors"]["accent"] = settings["appearance"]["accent"].lstrip("#")
+    c = t["colors"]
+    c["accent"] = settings["appearance"]["accent"].lstrip("#")
+    # The owner's own colours (Settings → Appearance → Colours). Each one
+    # left empty follows the theme: the outline the accent, the title bar
+    # the darker mantle, the rest the base colour.
+    own = settings["appearance"].get("colors") or {}
+
+    def pick(key, fallback):
+        v = own.get(key)
+        return v.lstrip("#").lower() if isinstance(v, str) and v.strip("#") else fallback
+    c["outline"] = pick("outline", c["accent"])
+    c["outlineEnd"] = pick("outlineEnd", c["outline"])
+    c["titleBar"] = pick("titleBar", c["mantle"])
+    c["menuBar"] = pick("menuBar", c["base"])
+    c["dock"] = pick("dock", c["base"])
+    c["panels"] = pick("panels", c["base"])
+    t["outline"] = {
+        "width": max(1, min(3, int(own.get("outlineWidth") or 1))),
+        "gradient": c["outlineEnd"] != c["outline"],
+        "turning": bool(own.get("outlineTurning")),
+    }
     if not settings["appearance"]["roundedCorners"]:
         t["radius"] = 0
         t["radiusSmall"] = 4

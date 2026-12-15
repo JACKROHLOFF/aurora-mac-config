@@ -57,7 +57,7 @@ def css(t):
     return f"""
 window.aurora-banners {{ background: transparent; }}
 .notice {{
-  background: alpha(@base, 0.94);
+  background: alpha(@panels, 0.94);
   border: 1px solid alpha(@surfaceHigh, 0.7);
   border-radius: {r}px;
   padding: {sp['md']}px;

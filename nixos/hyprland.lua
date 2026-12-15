@@ -94,9 +94,13 @@ hl.config({
     general = {
         gaps_in     = D.gaps_in,
         gaps_out    = D.gaps_out,
-        border_size = 1,
+        -- The outline: Settings → Appearance → Colours (the accent unless
+        -- you pick your own; two colours make a gradient).
+        border_size = D.outline_width,
         col = {
-            active_border   = theme.accent,
+            active_border   = D.outline_gradient
+                and { colors = { theme.outline, theme.outlineEnd }, angle = 45 }
+                or theme.outline,
             inactive_border = theme.surface,
         },
         resize_on_border = true,
@@ -161,11 +165,12 @@ hl.config({
 hl.curve("spring", { type = "spring", mass = 1, stiffness = 280, damping = 27 })
 hl.curve("glide",  { type = "spring", mass = 1, stiffness = 210, damping = 29 })
 hl.curve("out",    { type = "bezier", points = { {0.22, 1}, {0.36, 1} } })
+hl.curve("linear", { type = "bezier", points = { {0, 0}, {1, 1} } })
 
 -- Settings → Animations → Speed scales every duration.
 local function anim(leaf, speed, curve, style)
     local spec = { leaf = leaf, enabled = true, speed = speed * D.motion_scale, style = style }
-    if curve == "out" then spec.bezier = curve else spec.spring = curve end
+    if curve == "out" or curve == "linear" then spec.bezier = curve else spec.spring = curve end
     hl.animation(spec)
 end
 
@@ -177,6 +182,13 @@ anim("windowsIn",        4.5, "spring", "popin 92%")
 -- after the window had gone. Fading keeps the three as one piece.
 anim("windowsOut",       2.5, "out",    "popin 100%")
 anim("border",           4,   "out")
+-- A gradient outline can slowly turn around the window (10 seconds a
+-- turn); it never speeds up with the other animations.
+if D.outline_gradient and D.outline_turning then
+    hl.animation({ leaf = "borderangle", enabled = true, speed = 100, bezier = "linear", style = "loop" })
+else
+    hl.animation({ leaf = "borderangle", enabled = false })
+end
 anim("fade",             3,   "out")
 anim("layersIn",         3.5, "spring", "popin 96%")
 anim("layersOut",        2,   "out",    "fade")
@@ -208,7 +220,7 @@ hl.config({
         hyprbars = {
             enabled               = S.windows.titleBars,
             bar_height            = theme.control,
-            bar_color             = theme.mantle,
+            bar_color             = theme.titleBar,
             ["col.text"]          = theme.text,
             bar_text_font         = theme.font,
             bar_text_size         = 11,
