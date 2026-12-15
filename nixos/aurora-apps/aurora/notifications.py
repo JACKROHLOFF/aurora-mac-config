@@ -333,7 +333,8 @@ class Center:
             tmp = core.NOTIFICATIONS.with_suffix(".tmp")
             tmp.write_text(json.dumps(state))
             tmp.replace(core.NOTIFICATIONS)
-            core.spawn(["pkill", BAR_SIGNAL, "-x", "waybar"])
+            # The running bar is called .waybar-wrapped (Nix wraps it).
+            core.spawn(["pkill", BAR_SIGNAL, "-x", r"(\.waybar-wrapped|waybar)"])
         for watch in self.watchers:
             watch()
 

@@ -350,7 +350,14 @@ button:focus {{ box-shadow: none; }}
 """
     cfg = core.HOME / ".config" / "nwg-dock-hyprland"
     _write(cfg / "aurora.css", css)
-    _write(core.HOME / ".cache" / "nwg-dock-pinned", "\n".join(d["pinned"]) + "\n")
+    # The Dock's own Pin / Unpin menu edits this file. Write it only when
+    # dock.pinned itself changed, so pins made in the Dock survive refreshes.
+    pinned = "\n".join(d["pinned"]) + "\n"
+    pin_file = core.HOME / ".cache" / "nwg-dock-pinned"
+    last = core.STATE / "dock-pinned.last"
+    if not pin_file.exists() or (last.exists() and last.read_text() != pinned):
+        _write(pin_file, pinned)
+    _write(last, pinned)
 
     # Running-app dots: the Dock looks for its pictures in ~/.local/share first.
     images = core.HOME / ".local" / "share" / "nwg-dock-hyprland" / "images"

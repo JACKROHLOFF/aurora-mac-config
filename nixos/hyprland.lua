@@ -281,6 +281,8 @@ end
 -- moved to ⌃, as on the Mac, so ⌘ + a number reaches the app (Chrome tabs).
 
 local mod = "SUPER"
+-- Window style: overlapping (every window floats, like macOS) or tiled.
+local overlapping = S.windows.style ~= "tiled"
 local send = hl.dsp.send_shortcut
 local function active() return hl.get_active_window() end
 
@@ -521,7 +523,6 @@ hl.bind("XF86AudioPrev",  hl.dsp.exec_cmd("playerctl previous"),   { locked = tr
 --                comfortable size, and you can drag it anywhere by its title
 --                bar. Zoom fills the space between the menu bar and Dock.
 --   tiled:       windows sit side by side; zoom gives a window its own desktop.
-local overlapping = S.windows.style ~= "tiled"
 if overlapping then
     hl.window_rule({
         name  = "overlapping-windows",
