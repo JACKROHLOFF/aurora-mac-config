@@ -281,21 +281,7 @@ class SettingsWindow(Adw.ApplicationWindow):
 
     def _load_networks(self, rescan=False):
         def work():
-            out = run(["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list",
-                       "--rescan", "yes" if rescan else "auto"], timeout=20)
-            nets = {}
-            for line in out.splitlines():
-                fields = re.split(r"(?<!\\):", line)
-                if len(fields) < 4:
-                    continue
-                inuse, ssid, signal, security = (f.replace("\\:", ":") for f in fields[:4])
-                if not ssid:
-                    continue
-                sig = int(signal or 0)
-                prev = nets.get(ssid)
-                if not prev or inuse == "*" or (sig > prev["signal"] and not prev["inuse"]):
-                    nets[ssid] = {"inuse": inuse == "*", "signal": sig, "security": security}
-            return sorted(nets.items(), key=lambda kv: (not kv[1]["inuse"], -kv[1]["signal"]))
+            return core.wifi_networks(rescan)
 
         def done(nets):
             for r in self.wifi_rows:
@@ -306,10 +292,9 @@ class SettingsWindow(Adw.ApplicationWindow):
                 self.wifi_group.add(r)
                 self.wifi_rows.append(r)
             for ssid, n in nets:
-                level = "excellent" if n["signal"] > 75 else "good" if n["signal"] > 50 else "ok" if n["signal"] > 25 else "weak"
                 sub = "Connected" if n["inuse"] else ("Secured" if n["security"] else "Open")
                 r = Adw.ActionRow(title=GLib.markup_escape_text(ssid), subtitle=sub, activatable=not n["inuse"])
-                r.add_prefix(Gtk.Image(icon_name=f"network-wireless-signal-{level}-symbolic"))
+                r.add_prefix(Gtk.Image(icon_name=core.wifi_level(n["signal"])))
                 if n["inuse"]:
                     r.add_suffix(Gtk.Image(icon_name="object-select-symbolic"))
                 elif n["security"]:
@@ -587,22 +572,10 @@ class SettingsWindow(Adw.ApplicationWindow):
     # -- Sound -----------------------------------------------------------------------
 
     def _wpctl_nodes(self, kind):
-        """Sinks or Sources from `wpctl status`: [(id, name, is_default)]."""
-        out = run(["wpctl", "status"])
-        audio = out.split("Video")[0]
-        m = re.search(rf"{kind}:\n(.*?)(?:\n\s*[│├└]─|\n\n)", audio, re.S)
-        nodes = []
-        if m:
-            for line in m.group(1).splitlines():
-                n = re.search(r"(\*)?\s+(\d+)\.\s+(.+?)\s+\[vol", line)
-                if n:
-                    nodes.append((n.group(2), n.group(3).strip(), bool(n.group(1))))
-        return nodes
+        return core.wpctl_nodes(kind)
 
     def _volume(self, target):
-        out = run(["wpctl", "get-volume", target])
-        m = re.search(r"Volume: ([\d.]+)", out)
-        return (float(m.group(1)) * 100 if m else 50), "MUTED" in out
+        return core.volume(target)
 
     def page_sound(self, page):
         for kind, target, title in (("Sinks", "@DEFAULT_AUDIO_SINK@", "Output"),
@@ -824,10 +797,10 @@ class SettingsWindow(Adw.ApplicationWindow):
         if not self.s["controlCenter"]["enabled"]:
             g.set_description("Turn on the Control Center (Desktop & Dock) for Do Not Disturb and a notification list.")
             return
-        dnd = run(["swaync-client", "-D", "-sw"]).strip() == "true"
+        dnd = core.notification_state()["dnd"]
         row = Adw.SwitchRow(title="Do Not Disturb", subtitle="Keep notifications in the Control Center without showing them",
                             active=dnd)
-        row.connect("notify::active", lambda r, _p: ok(["swaync-client", "-dn" if r.get_active() else "-df", "-sw"]))
+        row.connect("notify::active", lambda r, _p: ok(["aurora-desktop", "switch", "dnd", "on" if r.get_active() else "off"]))
         g.add(row)
 
     # -- Keyboard & Trackpad ----------------------------------------------------------------

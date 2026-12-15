@@ -233,6 +233,16 @@ def bar_logo():
     return (x + t["edge"], y + t["barHeight"] + t["space"]["xs"])
 
 
+def bar_pointer():
+    """Just under the menu bar, below the pointer (for the Wi-Fi, Bluetooth and Sound menus)."""
+    t = core.theme()
+    m = next((m for m in core.hyprctl_json("monitors") or [] if m.get("focused")), None)
+    y = m["y"] if m else 0
+    pos = core.run(["hyprctl", "cursorpos"]).replace(",", " ").split()
+    x = float(pos[0]) if len(pos) == 2 else (m["x"] if m else 0)
+    return (x, y + t["barHeight"] + t["space"]["xs"])
+
+
 def dock_launcher():
     """Where the Dock's App Library button is, and which way to grow from it.
 

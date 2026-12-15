@@ -23,8 +23,10 @@ Later changes refresh the desktop on their own. Full walkthrough: [docs/DAY-ONE.
 - **Menu bar** in the notch strip: the  menu (About, System Settings, App Library, Lock, Restart, Shut Down, Log Out), the active app's name, desktop dots, icons for Wi-Fi, Bluetooth, volume and battery, the Control Center button, and the clock. The bell only shows when there are notifications (or Do Not Disturb is on).
 - **Dock** with your pinned apps, a dot under each open app, and the App Library button at its start.
 - **App Library** (⌘ Space or the Dock button): a card of every app that grows out of the Dock button. Type to search; rarely used tools are in the Utilities folder.
-- **Control Center** (the button by the clock, Wi-Fi, Bluetooth or volume, or ⌘ N): a small card that springs out of the corner with Wi-Fi, Bluetooth, Do Not Disturb, brightness, volume and what's playing.
-- **Notifications**: click the clock for the list.
+- **Control Center** (the button by the clock, the clock itself, or ⌘ N): a small card that springs out of the corner with Wi-Fi, Bluetooth, Do Not Disturb, brightness, volume and what's playing, and your notifications underneath.
+- **Wi-Fi, Bluetooth and Sound menus**: click those icons in the menu bar for a small menu like the Mac's: a switch, nearby networks or your devices or speakers, and a way to Settings.
+- **Notifications** slide in under the menu bar's right end and wait in Control Center until you click or clear them. Do Not Disturb keeps them quiet.
+- **The Mac's pointer** (black arrow, hand, text beam) everywhere.
 - **Settings** (⌘ ,): Wi-Fi, Bluetooth, Sound, Displays, Desktop & Dock, Menu Bar, Date & Time, Appearance, Animations, Notifications, Keyboard & Trackpad, Lock Screen, Battery, Touch ID and About. Everything happens inside Settings: joining hidden networks, pairing Bluetooth devices, per-app volume, arranging external screens and adding fingerprints.
 - **Windows** with red (close), yellow (minimize to the Dock) and green (zoom) buttons, the same in Chrome and Files. Choose how windows behave in Settings → Desktop & Dock: **overlapping** like macOS (zoom fills the screen, click again to go back), or **tiled** side by side (zoom gives the window its own desktop, so nothing hides behind it).
 - **The clock follows your location**: the time zone is set from Wi-Fi location and changes when you travel.
@@ -43,7 +45,7 @@ Every choice lives in `nixos/settings.json`, and you can change it in three ways
 |---|---|---|
 | `dock.enabled`, `dock.autoHide`, `dock.position`, `dock.iconSize`, `dock.pinned` | The Dock | on, always shown, bottom, 44, Files / Chrome / Terminal / Settings |
 | `topBar.showAppName`, `showDesktopDots`, `showBatteryPercent`, `showDate`, `clock24Hour`, `showSeconds` | What the menu bar shows | all on except 24-hour and seconds |
-| `controlCenter.enabled` | Control Center and the notification list (off: plain notifications) | on |
+| `controlCenter.enabled` | Control Center, the menu-bar menus and Aurora's notifications (off: plain notifications) | on |
 | `windows.style` | `overlapping` (like macOS) or `tiled` (side by side) | overlapping |
 | `windows.titleBars`, `windows.gaps`, `windows.focusFollowsMouse` | Title bars, space between windows (`none`/`compact`/`comfortable`), focus follows the pointer | on, comfortable, on |
 | `appearance.accent`, `wallpaper`, `blur`, `shadows`, `roundedCorners` | The look | blue, nineish-catppuccin-mocha, on, on, on |
@@ -82,7 +84,7 @@ Every choice lives in `nixos/settings.json`, and you can change it in three ways
 |---|---|
 | `nixos/settings.json` | Your choices. Only what differs from the defaults needs to be here. |
 | `nixos/aurora-apps/aurora/defaults.json` | Every setting's default, plus the shared look (colours, font, rounding, cursor, motion). |
-| `nixos/aurora-apps/` | Aurora's own pieces, in Python with GTK 4: `aurora-desktop` (runs the desktop's parts from settings.json, and the window buttons), Settings, App Library (`launchpad.py`) and Control Center (`controlcenter.py`, also the  menu), which share `ui.py` (look and motion) and `popup.py` (cards that grow out of what you clicked). |
+| `nixos/aurora-apps/` | Aurora's own pieces, in Python with GTK 4: `aurora-desktop` (runs the desktop's parts from settings.json, and the window buttons), Settings, App Library (`launchpad.py`) and Control Center (`controlcenter.py`, also the  menu and the Wi-Fi, Bluetooth and Sound menus; `notifications.py` makes it the notification service), which share `ui.py` (look and motion) and `popup.py` (cards that grow out of what you clicked). |
 | `nixos/hyprland.lua` | Hyprland's config: displays, motion, title bars, keys, trackpad, window rules. Reads your settings each time it loads. |
 | `nixos/desktop.nix` | Installs Hyprland, the apps, wallpapers, fonts (and which font websites get for Apple's) and app themes. |
 | `nixos/default.nix` | Entry point; imports the others. |

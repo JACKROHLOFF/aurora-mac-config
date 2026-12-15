@@ -67,8 +67,7 @@ in
     foot # terminal
     waybar # menu bar
     nwg-dock-hyprland # Dock
-    swaynotificationcenter # Control Center and notifications
-    mako # plain notifications, when the Control Center is off
+    mako # plain notifications, when the Control Center is off (it shows them otherwise)
     hyprpaper # wallpaper
     fuzzel # quick app search (⌘⇧Space) and "are you sure?" prompts
     swaylock # lock screen
@@ -80,7 +79,8 @@ in
     wl-clipboard # copy and paste from the command line
     libnotify # notify-send
     xdg-utils # lets apps open links in the default browser
-    adwaita-icon-theme # the normal arrow cursor, and fallback icons
+    apple-cursor # the Mac's own pointer (black arrow, hand, text beam)
+    adwaita-icon-theme # fallback icons
     papirus-icon-theme # app and folder icons
     adw-gtk3 # makes older (GTK 3) apps match the newer ones
   ] ++ wallpapers;

@@ -9,7 +9,8 @@
     aurora-desktop panel            open or close the Control Center
     aurora-desktop window close|minimize|zoom [ADDRESS]
                                     the red, yellow and green window buttons
-    aurora-desktop status|switch wifi|bluetooth|dnd
+    aurora-desktop status wifi|bluetooth|dnd|notifications
+    aurora-desktop switch wifi|bluetooth|dnd [on|off]
     aurora-desktop lock             lock the screen
     aurora-desktop power restart|shutdown|logout
 
@@ -31,7 +32,8 @@ PARTS = ["wallpaper", "bar", "dock", "notifications", "idle"]
 STRAYS = {
     "bar": r"(^|/)\.?waybar(-wrapped)?( |$)",
     "dock": r"(^|/)\.?nwg-dock-hyprland(-wrapped)?( |$)",
-    "notifications": r"(^|/)(\.?swaync(-wrapped)?|mako)( |$)",
+    # The Control Center is the notification service when it's turned on.
+    "notifications": r"(^|/)(\.?swaync(-wrapped)?|mako|\.aurora-controlcenter-wrapped)( |$)",
     "wallpaper": r"(^|/)\.?hyprpaper(-wrapped)?( |$)",
     "idle": r"(^|/)\.?swayidle(-wrapped)?( |$)",
 }
@@ -47,7 +49,9 @@ def _command(part, s):
         return ["nwg-dock-hyprland", *generate.dock_args(s, core.theme(s))] if s["dock"]["enabled"] else None
     if part == "notifications":
         if s["controlCenter"]["enabled"]:
-            return ["swaync", "--config", str(st / "swaync/config.json"), "--style", str(st / "swaync/style.css")]
+            # Shows notifications and keeps the list; also waits in the
+            # background so Control Center and the menu-bar menus open instantly.
+            return ["aurora-controlcenter", "--gapplication-service"]
         return ["mako", "--config", str(st / "mako.conf")]
     if part == "idle":
         lk = s["lock"]
@@ -163,8 +167,24 @@ def _status(what):
     if what == "bluetooth":
         return "Powered: yes" in _out(["bluetoothctl", "show"])
     if what == "dnd":
-        return _out(["swaync-client", "-D", "-sw"]).strip() == "true"
+        if core.load()["controlCenter"]["enabled"]:
+            return core.notification_state()["dnd"]
+        return "do-not-disturb" in _out(["makoctl", "mode"]).split()
     raise SystemExit("Usage: aurora-desktop status|switch wifi|bluetooth|dnd")
+
+
+def _bell():
+    """The menu bar's bell, as waybar wants it: shown while notifications
+    wait or Do Not Disturb is on."""
+    n = core.notification_state()
+    icon = generate.ICON
+    if n["dnd"]:
+        text, cls = icon["bellOff"], "dnd"
+    elif n["count"]:
+        text, cls = icon["bellRing"], "notification"
+    else:
+        text, cls = "", "none"
+    return json.dumps({"text": text, "class": cls})
 
 
 # --- window buttons ----------------------------------------------------------------
@@ -244,7 +264,11 @@ def _switch(what, on):
     elif what == "bluetooth":
         subprocess.run(["bluetoothctl", "power", "on" if on else "off"], check=False, stdout=subprocess.DEVNULL)
     elif what == "dnd":
-        subprocess.run(["swaync-client", "-dn" if on else "-df", "-sw"], check=False, stdout=subprocess.DEVNULL)
+        if core.load()["controlCenter"]["enabled"]:
+            subprocess.run(["aurora-controlcenter", "--dnd", "on" if on else "off"], check=False)
+        else:
+            subprocess.run(["makoctl", "mode", "-a" if on else "-r", "do-not-disturb"], check=False,
+                           stdout=subprocess.DEVNULL)
     else:
         _status(what)  # prints usage
 
@@ -301,11 +325,13 @@ def main(argv=None):
     elif cmd == "window":
         window(args[0] if args else "", args[1] if len(args) > 1 else None)
     elif cmd == "status":
-        print("true" if _status(args[0] if args else "") else "false")
+        if args[:1] == ["notifications"]:
+            print(_bell())
+        else:
+            print("true" if _status(args[0] if args else "") else "false")
     elif cmd == "switch":
         what = args[0] if args else ""
-        state = os.environ.get("SWAYNC_TOGGLE_STATE")
-        on = state == "true" if state is not None else not _status(what)
+        on = args[1] == "on" if len(args) > 1 else not _status(what)
         _switch(what, on)
     elif cmd == "settings":
         subprocess.Popen(["aurora-settings", *args], start_new_session=True)

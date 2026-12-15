@@ -27,7 +27,7 @@
     "barHeight": 37,
     "control": 28,
     "panelWidth": 320,
-    "cursor": { "theme": "Adwaita", "size": 24 },
+    "cursor": { "theme": "macOS", "size": 24 },
     "motion": {
       "curve": "cubic-bezier(0.22, 1, 0.36, 1)",
       "fast": "120ms",

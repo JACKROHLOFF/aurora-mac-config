@@ -3,6 +3,7 @@
 { lib, ... }:
 {
   nixpkgs.config.allowUnfreePredicate = pkg: builtins.elem (lib.getName pkg) [
+    "apple_cursor" # the Mac pointer: drawn after Apple's, so its licence isn't fully free
     "claude-code"
     "google-chrome"
   ];

@@ -9,6 +9,7 @@ agents all edit that same file.
 import copy
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -137,6 +138,70 @@ def hyprctl_json(what):
         return json.loads(run(["hyprctl", *what.split(), "-j"]) or "null")
     except json.JSONDecodeError:
         return None
+
+
+def wifi_networks(rescan=False):
+    """Networks in range, the connected one first: [(ssid, {inuse, signal, security})]."""
+    out = run(["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list",
+               "--rescan", "yes" if rescan else "auto"], timeout=20)
+    nets = {}
+    for line in out.splitlines():
+        fields = re.split(r"(?<!\\):", line)
+        if len(fields) < 4:
+            continue
+        inuse, ssid, signal, security = (f.replace("\\:", ":") for f in fields[:4])
+        if not ssid:
+            continue
+        sig = int(signal or 0)
+        prev = nets.get(ssid)
+        if not prev or inuse == "*" or (sig > prev["signal"] and not prev["inuse"]):
+            nets[ssid] = {"inuse": inuse == "*", "signal": sig, "security": security}
+    return sorted(nets.items(), key=lambda kv: (not kv[1]["inuse"], -kv[1]["signal"]))
+
+
+def wifi_saved():
+    """Names of Wi-Fi networks this Mac has joined before."""
+    return {l.rsplit(":", 1)[0].replace("\\:", ":") for l in
+            run(["nmcli", "-t", "-f", "NAME,TYPE", "connection", "show"]).splitlines()
+            if l.endswith(":802-11-wireless")}
+
+
+def wifi_level(signal):
+    """The signal-strength icon for a 0-100 signal."""
+    level = "excellent" if signal > 75 else "good" if signal > 50 else "ok" if signal > 25 else "weak"
+    return f"network-wireless-signal-{level}-symbolic"
+
+
+def wpctl_nodes(kind):
+    """Sinks or Sources from `wpctl status`: [(id, name, is_default)]."""
+    audio = run(["wpctl", "status"]).split("Video")[0]
+    m = re.search(rf"{kind}:\n(.*?)(?:\n\s*[│├└]─|\n\n)", audio, re.S)
+    nodes = []
+    if m:
+        for line in m.group(1).splitlines():
+            n = re.search(r"(\*)?\s+(\d+)\.\s+(.+?)\s+\[vol", line)
+            if n:
+                nodes.append((n.group(2), n.group(3).strip(), bool(n.group(1))))
+    return nodes
+
+
+def volume(target="@DEFAULT_AUDIO_SINK@"):
+    """(volume 0-100, muted) of a sink, source or app."""
+    out = run(["wpctl", "get-volume", target])
+    m = re.search(r"Volume: ([\d.]+)", out)
+    return (min(float(m.group(1)) * 100, 100.0) if m else 50.0), "MUTED" in out
+
+
+# Do Not Disturb and how many notifications are waiting. The Control Center
+# writes it; the menu bar's bell and Settings read it.
+NOTIFICATIONS = STATE / "notifications.json"
+
+
+def notification_state():
+    try:
+        return {"count": 0, "dnd": False, **json.loads(NOTIFICATIONS.read_text())}
+    except (OSError, json.JSONDecodeError):
+        return {"count": 0, "dnd": False}
 
 
 # Which parts of the desktop each group of settings touches, so a change

@@ -144,8 +144,11 @@ def bar(s, t):
     cc = s["controlCenter"]["enabled"]
     sp = t["space"]
     controlcenter = "aurora-controlcenter"
-    notifications = "swaync-client -t -sw"
     settings_page = lambda page: f"aurora-settings --page {page}"
+    # Like macOS: Wi-Fi, Bluetooth and Sound each open their own small menu;
+    # the Control Center icon and the clock open Control Center, with your
+    # notifications under the controls.
+    menu = lambda name, page: f"{controlcenter} --{name}" if cc else settings_page(page)
 
     left = ["custom/logo"]
     if tb["showAppName"]:
@@ -181,18 +184,18 @@ def bar(s, t):
         "network": {
             "format-wifi": "{icon}", "format-icons": ICON["wifi"], "format-ethernet": ICON["wired"],
             "format-disconnected": ICON["wifiOff"], "format-disabled": ICON["wifiOff"], "tooltip": False,
-            "on-click": controlcenter if cc else settings_page("wifi"),
+            "on-click": menu("wifi", "wifi"),
             "on-click-right": settings_page("wifi"),
         },
         "bluetooth": {
             "format": ICON["bt"], "format-off": ICON["btOff"], "format-disabled": ICON["btOff"],
             "format-connected": ICON["btConnected"], "tooltip": False,
-            "on-click": controlcenter if cc else settings_page("bluetooth"),
+            "on-click": menu("bluetooth", "bluetooth"),
             "on-click-right": settings_page("bluetooth"),
         },
         "wireplumber": {
             "format": "{icon}", "format-icons": ICON["volume"], "format-muted": ICON["muted"], "tooltip": False,
-            "on-click": controlcenter if cc else settings_page("sound"),
+            "on-click": menu("sound", "sound"),
             "on-click-right": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle",
             "scroll-step": 5,
         },
@@ -203,17 +206,12 @@ def bar(s, t):
             "on-click": settings_page("battery"),
         },
         # The bell only shows when there's something to see, or Do Not Disturb is on.
+        # The Control Center nudges it (SIGRTMIN+9) when the count or Do Not Disturb changes.
         "custom/notifications": {
-            "exec": "swaync-client -swb", "return-type": "json", "escape": True, "tooltip": False,
-            "format": "{icon}",
-            "format-icons": {
-                "notification": ICON["bellRing"], "none": "",
-                "dnd-notification": ICON["bellOff"], "dnd-none": ICON["bellOff"],
-                "inhibited-notification": ICON["bellRing"], "inhibited-none": "",
-                "dnd-inhibited-notification": ICON["bellOff"], "dnd-inhibited-none": ICON["bellOff"],
-            },
-            "on-click": notifications,
-            "on-click-right": "swaync-client -d -sw",
+            "exec": "aurora-desktop status notifications", "return-type": "json", "tooltip": False,
+            "interval": "once", "signal": 9,
+            "on-click": controlcenter,
+            "on-click-right": "aurora-desktop switch dnd",
         },
         "custom/controlcenter": {
             "format": ICON["controlCenter"], "tooltip": False,
@@ -223,7 +221,7 @@ def bar(s, t):
             "exec": f"date '+{date}{clock}'",
             "interval": 1 if tb["showSeconds"] else 5,
             "tooltip": False,
-            "on-click": notifications if cc else "",
+            "on-click": controlcenter if cc else "",
         },
     }
 
@@ -263,8 +261,8 @@ window#waybar {{ background: @base; color: @text; }}
 window#waybar.empty #window {{ padding: 0; margin: 0; }}
 
 #network, #bluetooth, #wireplumber, #custom-notifications, #custom-controlcenter {{ font-size: 15px; }}
-#custom-notifications.notification, #custom-notifications.inhibited-notification {{ color: @accent; }}
-#custom-notifications.dnd-none, #custom-notifications.dnd-notification {{ color: @overlay; }}
+#custom-notifications.notification {{ color: @accent; }}
+#custom-notifications.dnd {{ color: @overlay; }}
 
 /* Desktops: a dot each; the current one is the accent colour. */
 #workspaces {{ margin: 0 {sp['xs']}px; }}
@@ -390,104 +388,16 @@ def dock_args(s, t=None):
 
 # --- Notifications ---------------------------------------------------------------
 #
-# swaync shows pop-ups and, from the clock, the notification list. Quick
-# toggles and sliders live in Aurora's own Control Center (controlcenter.py).
+# With the Control Center on, it shows notifications itself (notifications.py):
+# banners under the menu bar, and the list under its controls. mako is the
+# plain fallback for when the Control Center is turned off.
 
 def notifications(s, t):
     c = t["colors"]
     sp = t["space"]
     edge = t["edge"]
     width = t["panelWidth"]
-    config = {
-        "positionX": "right",
-        "positionY": "top",
-        "layer": "overlay",
-        "control-center-layer": "top",
-        "layer-shell": True,
-        "layer-shell-cover-screen": False,
-        "cssPriority": "user",
-        "control-center-margin-top": edge,
-        "control-center-margin-right": edge,
-        "control-center-margin-bottom": edge,
-        "notification-window-width": width,
-        "control-center-width": width,
-        "fit-to-screen": False,
-        "control-center-height": 480,
-        "timeout": 6,
-        "timeout-low": 4,
-        "timeout-critical": 0,
-        "transition-time": 200,
-        "hide-on-clear": True,
-        "hide-on-action": True,
-        "relative-timestamps": True,
-        "notification-grouping": True,
-        "keyboard-shortcuts": True,
-        "image-visibility": "when-available",
-        "text-empty": "No Notifications",
-        "widgets": ["title", "dnd", "notifications"],
-        "widget-config": {
-            "title": {"text": "Notifications", "clear-all-button": True, "button-text": "Clear"},
-            "dnd": {"text": "Do Not Disturb"},
-            "notifications": {"vexpand": True},
-        },
-    }
-
     r = t["radius"]
-    inner = r - sp["xs"]  # nested corners
-    css = core.gtk_colors(t) + f"""
-* {{ font-family: "{t['font']}", "{t['iconFont']}", sans-serif; font-size: {t['fontSize']}px; }}
-
-.control-center {{
-  background: alpha(@base, 0.94);
-  border: 1px solid @surface;
-  border-radius: {r}px;
-  color: @text;
-  padding: {sp['xs']}px;
-}}
-.control-center-list, .control-center-list-placeholder {{ background: transparent; color: @subtext; }}
-
-.widget-title {{ margin: {sp['sm']}px {sp['sm']}px {sp['xs']}px; font-weight: 700; color: @text; }}
-.widget-title > button {{
-  background: @surface; color: @text; border-radius: 99px; padding: 0 {sp['md']}px;
-  min-height: {t['control'] - sp['xs']}px; font-weight: 400;
-}}
-.widget-title > button:hover {{ background: @surfaceHigh; }}
-.widget-dnd {{ margin: 0 {sp['sm']}px {sp['sm']}px; color: @subtext; }}
-.widget-dnd > switch {{ background: @surface; border-radius: 99px; }}
-.widget-dnd > switch:checked {{ background: @accent; }}
-.widget-dnd > switch slider {{ background: @text; border-radius: 99px; }}
-
-/* Notifications, in the list and as pop-ups. */
-.notification-row {{ outline: none; background: transparent; }}
-.notification-row .notification-background {{ padding: {sp['xs']}px; background: transparent; box-shadow: none; }}
-.notification-group, .notification-group.collapsed .notification-row .notification {{ background: transparent; box-shadow: none; }}
-.notification-row .notification-background .notification {{
-  background: alpha(@base, 0.96);
-  border: 1px solid @surface;
-  border-radius: {r}px;
-  color: @text;
-  padding: {sp['md']}px;
-}}
-.control-center .notification-row .notification-background .notification {{
-  background: @surface; border: none; border-radius: {inner}px;
-}}
-.notification.critical {{ border-color: @red; }}
-.notification .summary {{ font-weight: 700; color: @text; }}
-.notification .body {{ color: @subtext; }}
-.notification .time {{ color: @overlay; font-size: {t['fontSize'] - 2}px; }}
-.notification .close-button {{
-  background: @surfaceHigh; color: @text; border-radius: 99px; min-width: 20px; min-height: 20px;
-}}
-.notification-action {{
-  background: @surfaceHigh; color: @text; border-radius: {t['radiusSmall']}px;
-  min-height: {t['control']}px; margin: {sp['xs']}px {sp['xs'] // 2}px 0;
-}}
-.notification-action:hover {{ background: @accent; color: @crust; }}
-"""
-    d = core.STATE / "swaync"
-    _write(d / "config.json", json.dumps(config, indent=2, ensure_ascii=False))
-    _write(d / "style.css", css)
-
     # Plain notifications for when the Control Center is turned off.
     mako = f"""font={t['font']} 10
 background-color=#{c['base']}f2
@@ -507,6 +417,9 @@ layer=overlay
 [urgency=critical]
 border-color=#{c['red']}
 default-timeout=0
+
+[mode=do-not-disturb]
+invisible=1
 """
     _write(core.STATE / "mako.conf", mako)
 

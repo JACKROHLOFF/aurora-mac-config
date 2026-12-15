@@ -57,21 +57,29 @@ hl.monitor({
 ---- AUTOSTART ----
 -------------------
 
+-- Hyprland draws the pointer itself, and has to be told which cursor to
+-- use; otherwise it falls back to its own blue placeholder.
+local function set_cursor()
+    hl.exec_cmd("hyprctl setcursor " .. theme.cursor .. " " .. theme.cursor_size)
+end
+
 -- The bar, Dock, wallpaper, notifications and screen lock all start from
--- settings.json; anything turned off there doesn't start.
+-- settings.json; anything turned off there doesn't start. Control Center
+-- starts with them, as the notifications part.
 hl.on("hyprland.start", function ()
+    set_cursor()
     hl.exec_cmd("aurora-desktop session")
-    -- App Library and Control Center wait in the background, so they open instantly.
+    -- App Library waits in the background, so it opens instantly.
     hl.exec_cmd("aurora-launchpad --gapplication-service")
-    hl.exec_cmd("aurora-controlcenter --gapplication-service")
 end)
+hl.on("config.reloaded", set_cursor)
 
 
 -------------------------------
 ---- ENVIRONMENT VARIABLES ----
 -------------------------------
 
--- The normal arrow cursor, the same in every app.
+-- The Mac's own black arrow, the same in every app.
 hl.env("XCURSOR_THEME", theme.cursor)
 hl.env("XCURSOR_SIZE", tostring(theme.cursor_size))
 hl.env("HYPRCURSOR_SIZE", tostring(theme.cursor_size))
@@ -402,22 +410,16 @@ hl.window_rule({
 -- See-through surfaces blur what's behind them.
 hl.layer_rule({
     name  = "blur-panels",
-    match = { namespace = "^(swaync-control-center|swaync-notification-window|nwg-dock|aurora-popup)$" },
+    match = { namespace = "^(aurora-notification|nwg-dock|aurora-popup)$" },
     blur  = true,
     ignore_alpha = 0.3,
 })
 
--- Aurora's popups (App Library, Control Center, the  menu) animate
--- themselves, growing out of the icon or corner you clicked.
+-- Aurora's popups (App Library, Control Center, the menu-bar menus) and
+-- notification banners animate themselves: popups grow out of the icon or
+-- corner you clicked, banners slide in.
 hl.layer_rule({
     name    = "aurora-popups-own-motion",
-    match   = { namespace = "^aurora-popup$" },
+    match   = { namespace = "^(aurora-popup|aurora-notification)$" },
     no_anim = true,
-})
-
--- The notification list slides down from the menu bar.
-hl.layer_rule({
-    name      = "notification-list-motion",
-    match     = { namespace = "^swaync-control-center$" },
-    animation = "slide top",
 })
