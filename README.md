@@ -16,7 +16,7 @@ It downloads this repository to `~/aurora-mac-config` and applies it until the n
 ~/aurora-mac-config/apply.sh switch
 ```
 
-See the [first-day walkthrough](docs/DAY-ONE.md) and [hardware checks](docs/HARDWARE.md) for speaker protection, power modes, video decoding and battery benchmarks.
+See [recovery and deployment](docs/RECOVERY.md), the [first-day walkthrough](docs/DAY-ONE.md) and [hardware checks](docs/HARDWARE.md) for speaker protection, power modes, video decoding and battery benchmarks.
 
 ## What you get
 
@@ -42,11 +42,11 @@ See the [first-day walkthrough](docs/DAY-ONE.md) and [hardware checks](docs/HARD
 
 ## Turning things on and off
 
-Every choice lives in `nixos/settings.json`, and you can change it in three ways:
+Personal changes are saved in `~/.config/aurora/settings.json` on first edit. The existing repository choices are imported automatically. You can change them in three ways:
 
 - **in Settings**, where it takes effect right away;
 - **in a terminal**: `aurora-desktop set dock.enabled false`, and `aurora-desktop get` shows them all;
-- **by asking an AI agent** to edit `nixos/settings.json`.
+- **by asking an AI agent** to edit `~/.config/aurora/settings.json`.
 
 | Setting | What it does | Default |
 |---|---|---|
@@ -67,7 +67,7 @@ Every choice lives in `nixos/settings.json`, and you can change it in three ways
 | `display.panelVrr`, `display.autoHdr` | Adaptive refresh (ProMotion) on the built-in screen (`1` on, `2` only for full-screen apps, `0` off); HDR for full-screen videos and games | on, on |
 | `display.external` | External screens by name (`"DP-1": {"place": "right", "mode": "preferred", "scale": "auto", "mirror": false}`), set in Settings → Displays | none |
 | `launchpad.hiddenApps` | Apps to leave out of the App Library, by desktop file name | none |
-| `battery.chargeLimitPercent` | Stop charging at 80% (`null` = no limit). The only one that needs `./apply.sh` | no limit |
+| `battery.chargeLimitPercent` | Stop charging at 80% (`null` = no limit). Apply authorizes only the battery service and verifies the hardware reading | no limit |
 
 ## Keys
 
@@ -105,7 +105,7 @@ The same as on a Mac: ⌘ is Command (Super), ⌥ Option, ⌃ Control, ⇧ Shift
 
 | File | What it is |
 |---|---|
-| `nixos/settings.json` | Your choices. Only what differs from the defaults needs to be here. |
+| `nixos/settings.json` | Initial preferences, imported on first edit. |
 | `nixos/aurora-apps/aurora/defaults.json` | Every setting's default, plus the shared look (colours, font, rounding, cursor, motion). |
 | `nixos/aurora-apps/` | Aurora's own pieces, in Python with GTK 4: `aurora-desktop` (runs the desktop's parts from settings.json, and the window buttons), Settings, App Library (`launchpad.py`) and Control Center (`controlcenter.py`, also the  menu and the Wi-Fi, Bluetooth and Sound menus; `notifications.py` makes it the notification service), which share `ui.py` (look and motion) and `popup.py` (cards that grow out of what you clicked). |
 | `nixos/hyprland.lua` | Hyprland's config: displays, motion, title bars, keys, trackpad, window rules. Reads your settings each time it loads. |

@@ -2,6 +2,22 @@
 
 Target the 16-inch M4 Pro MacBook Pro (J616), Aurora NixOS Minimal, Hyprland 0.57.1 and the existing Aurora desktop tools. This is a living plan updated with real-world debug findings and groundwork from the December 15 verification passes. Repeat the relevant check on the candidate system before closing each issue.
 
+## Rollout status after the security test
+
+The [recovery guide](RECOVERY.md) supersedes the old rollback notes below. The investigation that follows describes the pre-activation system.
+
+| Milestone | Evidence and remaining work |
+|---|---|
+| Recovery | Verified console login on tty2 and reboot back to saved generation 11. Full backup created before testing. |
+| Safe activation | The real test build succeeded. The staging, failure recovery and battery tests pass against disposable files. Verify charge changes on the battery controller separately. |
+| Polkit and PAM | The watcher ran and the generated locker PAM rules passed verification on the J616. A private D-Bus test verified recovery from rapid owner changes. Exercise an independent Polkit restart on the Mac. |
+| Session lock | Confirmed a lock and successful authentication. Enrollment is present. Record password fallback, fingerprint unlock and lid tests separately. |
+| Login | Separate opt-in ReGreet build. The pinned greetd PAM stack delegates to login. Demo uses a simulated account. Test keyring recovery before any attended boot. |
+| Reliability | Seven desktop units are running on the J616. Launchpad recovered automatically and the 15-second display timeout worked at the existing scale. Test an external layout and a real preference change. |
+| Later work | Keep hardware baselines, rendering changes, Settings redesign, package installation, Overview and upstream updates separate from these tests. |
+
+Run `bash tests/check_system.sh` to exercise both candidate configurations using a stand-in owner. The deployment script uses the actual owner configuration on the Mac. Record any physical test in [HARDWARE.md](HARDWARE.md).
+
 ## 0. Verified Dec 15 debug baseline & groundwork completed
 
 ### Live system snapshot (before applying groundwork)

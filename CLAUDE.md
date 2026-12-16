@@ -8,14 +8,14 @@ This is the owner's NixOS configuration for a 16-inch MacBook Pro (M4 Pro, board
 - `apply.sh` copies `nixos/` to `/etc/nixos/mac`. On first run it renames Aurora's `owner.nix` to `owner-base.nix` and writes a small `owner.nix` that imports both `./owner-base.nix` and `./mac`.
 - Edit files in this repository only, never `/etc/nixos/mac`, which apply.sh overwrites.
 - Nix installs things; **settings are applied at runtime**, without a rebuild:
-  - `nixos/settings.json` holds the owner's choices (only what differs from the defaults).
+  - `nixos/settings.json` seeds the user's private `~/.config/aurora/settings.json` on first edit. Use the CLI for updates.
   - `nixos/aurora-apps/aurora/defaults.json` lists every setting with its default, plus the shared theme.
   - `aurora-desktop` (`nixos/aurora-apps/aurora/desktop.py` + `generate.py`) turns them into each part's config in `~/.local/state/aurora/` and starts, stops or restarts the parts: `bar` (waybar), `dock` (nwg-dock-hyprland), `notifications` (the Control Center app, which is also the notification service, or mako when the Control Center is off), `wallpaper` (hyprpaper), `idle` (swayidle), and `hyprland` (reload).
   - `hyprland.lua` runs `aurora-desktop generate hyprland` and `dofile`s `settings.lua` each time it loads.
   - Settings (`settings.py`) and `aurora-desktop set KEY VALUE` write settings.json and refresh only the parts named in `core.PARTS_FOR`.
 - To add a setting: add it with its default to `defaults.json`, use it in `generate.py` (or `hyprland.lua` via `S.*`), map its group in `core.PARTS_FOR`, add a control in `settings.py`, and list it in the README table.
-- Only `battery.chargeLimitPercent` is read by Nix (`mac.nix`, a udev rule), so it needs `./apply.sh`. Avoid adding more Nix-only settings.
-- Settings commits settings.json to git when its window closes ("Settings: …").
+- The battery limit uses a dedicated systemd service with hardware readback. Never activate a system generation to apply a preference.
+- Desktop components are supervised by poppyos-*.service user units. Settings never commits personal changes to Git.
 
 ## PoppyOS
 
@@ -87,6 +87,6 @@ Changes to settings apply live (`aurora-desktop refresh`). Changes to Nix files 
 
 Before asking, check what you can yourself: evaluate the system with the pinned nixpkgs, build `nixos/aurora-apps` with `callPackage`, and run the apps or `aurora-desktop` from that build on the live desktop.
 
-To undo a kept change: `sudo nixos-rebuild switch --rollback`. The boot menu's keyboard doesn't work on this Mac yet, so don't rely on picking an older generation there.
+Follow `docs/RECOVERY.md` to select the verified saved generation and restore matching configuration files. The boot menu's keyboard doesn't work on this Mac yet, so don't rely on picking an older generation there.
 
 Commit each working change to git with a short message saying what it does.

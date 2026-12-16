@@ -77,3 +77,15 @@ the requested interval. An overnight run gives a better estimate. The tool
 checks the kernel suspend counters, journal and time actually suspended.
 The average includes entry and wake overhead. If the Mac wakes immediately,
 inspect `journalctl -b -k -g 'wake record|PM: suspend|WARNING:'`.
+
+## J616 test record, December 15, 2026
+
+Generation 11 remained the boot default. The owner reached tty2, signed in and rebooted to the saved generation. Startup measured by systemd took 20.866 seconds including initrd. This is time to system startup, not a measurement of desktop responsiveness.
+
+The temporary security candidate `kmaqr92j…` passed the PAM order checks for both lockers and login. Hyprland reported lock acquisition and the locker logged successful authentication. Doctor detected enrollment after the interactive enrollment test. No biometric details are recorded.
+
+Hardware H.264 decode passed on the J616 using FFmpeg 9.0.2, VA-API and the Aurora v4l2-request driver. All 60 frames at 1280×720 matched software decoding byte for byte after NV12 conversion. The AVD device in this boot was `/dev/video16`. Recheck with `bash tests/check_video.sh` using a build of FFmpeg with libx264 and VA-API. Set `FFMPEG` to its absolute path if necessary.
+
+Still verify playback inside Chrome and Celluloid, attached displays, audio and camera after wake, charge-limit persistence, and matched unplugged awake and sleep measurements. The VA-API test does not exercise browser or player selection.
+
+The second temporary generation `3wbmrxam…` ran all seven desktop services and the Polkit watcher. Launchpad restarted after a controlled termination of its main process. A no-change display preview on the built-in display at 2× expired after 15.01 seconds without editing the saved preferences. ScreenCast, Screenshot, FileChooser and OpenURI portal interfaces responded to introspection. End-to-end calls from applications are still pending.
