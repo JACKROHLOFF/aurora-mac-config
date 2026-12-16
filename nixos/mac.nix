@@ -1,15 +1,26 @@
 # Settings for the Mac itself.
 #
-# Aurora already handles the hardware: Touch ID for sudo, sleep, power
-# modes, the keyboard backlight and Wi-Fi copied from macOS. This file only
-# adds what settings.json asks for.
-{ lib, ... }:
+# Aurora provides the hardware services. Enable the profile provider for
+# the minimal desktop and supply the missing speaker upgrade dependencies.
+{ config, lib, pkgs, ... }:
 let
   defaults = builtins.fromJSON (builtins.readFile ./aurora-apps/aurora/defaults.json);
   settings = lib.recursiveUpdate defaults.settings (builtins.fromJSON (builtins.readFile ./settings.json));
   limit = settings.battery.chargeLimitPercent;
 in
 {
+  # The minimal desktop omits the profile provider. Aurora follows this
+  # option to start both aurora-power-budget and aurora-power-modes.
+  services.power-profiles-daemon.enable = true;
+
+  # The upgrade runs the same silent checks as the standalone units.
+  # Include the tuning reader and PipeWire tools in its isolated PATH.
+  systemd.services.aurora-speaker-upgrade.path =
+    lib.mkIf config.aurora.speakerguardd.upgrade.enable [
+      config.aurora.speakerguardd.v2.package
+      pkgs.pipewire
+    ];
+
   assertions = [
     {
       assertion = limit == null || (builtins.isInt limit && limit >= 50 && limit <= 100);

@@ -3,10 +3,12 @@
 #
 #   ./apply.sh          try it: active now, gone after the next restart
 #   ./apply.sh switch   keep it: becomes the default at every startup
-#   ./apply.sh build    only check that it builds; changes nothing
+#   ./apply.sh build    only check that it builds; leaves /etc/nixos untouched
 #
-# It copies nixos/ to /etc/nixos/mac, makes /etc/nixos/owner.nix import it
-# (once), then runs nixos-rebuild. It asks for your password for those steps.
+# In test/switch/boot modes it copies nixos/ to /etc/nixos/mac, makes
+# /etc/nixos/owner.nix import it (once), then runs nixos-rebuild. In build mode
+# it stages a temporary copy so /etc/nixos is never modified. It asks for your
+# password for privileged steps.
 set -euo pipefail
 
 mode=${1:-test}
@@ -27,10 +29,31 @@ if [[ ! -f $etc/flake.nix || ! -f $etc/owner.nix ]]; then
   exit 1
 fi
 
+if [[ $mode == build ]]; then
+  # Build in a temporary staging directory so /etc/nixos is never modified.
+  stage=$(sudo mktemp -d -t aurora-build.XXXXXX)
+  cleanup() { sudo rm -rf "$stage"; }
+  trap cleanup EXIT
+  sudo chmod 700 "$stage"
+  sudo cp "$etc/flake.nix" "$etc/flake.lock" "$etc/machine.nix" "$etc/owner.nix" "$stage/"
+  if sudo test -f "$etc/owner-base.nix"; then
+    sudo cp "$etc/owner-base.nix" "$stage/owner-base.nix"
+  fi
+  sudo mkdir -p "$stage/mac"
+  sudo cp -R "$here/nixos/." "$stage/mac/"
+  sudo find "$stage/mac" -name __pycache__ -type d -exec rm -rf {} +
+  sudo chmod -R a+rX "$stage/mac"
+  sudo nixos-rebuild build --flake "$stage#aurora"
+  echo "It builds. Nothing was changed (including /etc/nixos)."
+  exit 0
+fi
+
 # Copy the modules in. A fresh copy each time, so deleted files go away too.
 sudo rm -rf "$dest.new"
 sudo mkdir -p "$dest.new"
 sudo cp -R "$here/nixos/." "$dest.new/"
+sudo find "$dest.new" -name __pycache__ -type d -exec rm -rf {} +
+sudo chmod -R a+rX "$dest.new"
 sudo rm -rf "$dest"
 sudo mv "$dest.new" "$dest"
 
@@ -61,20 +84,26 @@ if [[ -d $etc/.git ]]; then
   sudo git -C "$etc" add -A
 fi
 
-if [[ $mode == build ]]; then
-  nixos-rebuild build --flake "$etc#aurora"
-else
-  sudo nixos-rebuild "$mode" --flake "$etc#aurora"
-fi
+sudo nixos-rebuild "$mode" --flake "$etc#aurora"
 
 start_hint="To start Hyprland: if you're on the Mac's own screen, type exit and log in again."
 
 # Inside the desktop already: reload it so the change shows right away.
 if [[ $mode == test || $mode == switch ]] && [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; then
-  /run/current-system/sw/bin/aurora-desktop refresh --quiet || true
-  # Launchpad waits in the background; restart it so it runs the new version.
+  sw=/run/current-system/sw/bin
+  "$sw/aurora-desktop" refresh --quiet || true
+  # Launchpad waits in the background; wait for the old instance to exit so it
+  # releases its D-Bus name, then launch explicitly from the current system.
   pkill -f '[.]aurora-launchpad-wrapped' || true
-  setsid -f aurora-launchpad --gapplication-service >/dev/null 2>&1 || true
+  pkill -f '[.]aurora-volume-wrapped' || true
+  for _ in $(seq 1 20); do
+    pgrep -f '[.]aurora-launchpad-wrapped' >/dev/null || break
+    sleep 0.05
+  done
+  setsid -f "$sw/aurora-launchpad" --gapplication-service >/dev/null 2>&1 || true
+  # nixos-rebuild restarts polkit.service on system-path changes, leaving
+  # hyprpolkitagent 0.2.0 unregistered until restarted.
+  systemctl --user restart hyprpolkitagent.service >/dev/null 2>&1 || true
   start_hint="The desktop has been refreshed. If something still looks old, log out and back in."
 fi
 
@@ -87,3 +116,17 @@ case $mode in
   boot) echo "It becomes the default at the next restart." ;;
   build) echo "It builds. Nothing was changed." ;;
 esac
+
+# Aurora treats a remembered refusal as a successful oneshot. A rebuild
+# can therefore finish while the kernel still holds the speakers at its floor.
+if [[ $mode == test || $mode == switch ]] &&
+   ! systemctl is-active --quiet speakerguardd-v2.service &&
+   journalctl -b -u aurora-speaker-upgrade.service -n 10 -o cat --no-pager |
+     grep -F 'refused before for this kernel' >/dev/null; then
+  cat >&2 <<'EOF'
+Speaker protection is inactive. Aurora remembered a failed check and skipped the retry.
+The built-in speakers may be silent. Pause playback before retrying the gated upgrade:
+  sudo env PATH=/run/current-system/sw/bin aurora-speaker-upgrade run
+See docs/HARDWARE.md for verification and troubleshooting.
+EOF
+fi

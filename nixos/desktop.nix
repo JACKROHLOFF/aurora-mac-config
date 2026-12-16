@@ -149,6 +149,10 @@ in
   programs.dconf.enable = true;
   programs.dconf.profiles.user.databases = [
     {
+      # Celluloid embeds libmpv and ignores mpv.conf by default. Prefer
+      # Apple's decoder for supported streams, with software fallback.
+      settings."io/github/celluloid-player/celluloid".mpv-options = "--hwdec=vaapi";
+
       settings."org/gnome/desktop/interface" = {
         color-scheme = "prefer-dark";
         gtk-theme = "adw-gtk3-dark";

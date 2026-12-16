@@ -173,7 +173,7 @@ class Library(Gtk.Box):
             child = child.get_next_sibling()
 
     def _launch(self, app):
-        ctx = Gdk.Display.get_default().get_app_launch_context()
+        ctx = core.launch_context(Gdk.Display.get_default())
         try:
             retina.native_entry(app).launch([], ctx)
         except GLib.Error as e:

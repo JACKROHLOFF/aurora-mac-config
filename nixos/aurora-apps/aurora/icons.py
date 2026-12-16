@@ -188,7 +188,10 @@ class Desktop(Gtk.ApplicationWindow):
         Layer.init_for_window(self)
         Layer.set_namespace(self, "aurora-desktop-icons")
         Layer.set_layer(self, Layer.Layer.BOTTOM)
-        Layer.set_keyboard_mode(self, Layer.KeyboardMode.ON_DEMAND)
+        # Some compositors focus ON_DEMAND surfaces on hover. Only opt in
+        # after a press, and disarm when another window takes focus.
+        Layer.set_keyboard_mode(self, Layer.KeyboardMode.NONE)
+        self.connect("notify::is-active", self._focus_changed)
         for edge in (Layer.Edge.TOP, Layer.Edge.BOTTOM, Layer.Edge.LEFT, Layer.Edge.RIGHT):
             Layer.set_anchor(self, edge, True)
 
@@ -440,11 +443,21 @@ class Desktop(Gtk.ApplicationWindow):
         drop.connect("drop", self._dropped)
         self.canvas.add_controller(drop)
 
+        # A drag can end without the compositor ever granting focus.
+        motion = Gtk.EventControllerMotion()
+        motion.connect("leave", self._focus_changed)
+        self.canvas.add_controller(motion)
+
         keys = Gtk.EventControllerKey()
         keys.connect("key-pressed", self._key)
         self.add_controller(keys)
 
+    def _focus_changed(self, *_):
+        if not self.is_active():
+            Layer.set_keyboard_mode(self, Layer.KeyboardMode.NONE)
+
     def _pressed(self, gesture, clicks, x, y):
+        Layer.set_keyboard_mode(self, Layer.KeyboardMode.ON_DEMAND)
         self.canvas.grab_focus()
         button = gesture.get_current_button()
         state = gesture.get_current_event_state()
@@ -597,7 +610,7 @@ class Desktop(Gtk.ApplicationWindow):
     # -- what you can do ---------------------------------------------------------
 
     def open_selected(self):
-        context = Gdk.Display.get_default().get_app_launch_context()
+        context = core.launch_context(Gdk.Display.get_default())
         for path in self.selection():
             item = self.items[path.name]
             try:
@@ -638,8 +651,15 @@ class Desktop(Gtk.ApplicationWindow):
         self.cut = set(paths) if cut else set()
         self._paint()
 
-    def copy_path(self):
-        self.get_clipboard().set("\n".join(map(str, self.selection()) or [str(self.folder)]))
+    def copy_path(self, paths=None):
+        chosen = paths if paths is not None else (self.selection() or [self.folder])
+        text = "\n".join(map(str, chosen))
+        if not core.copy_text(text):
+            self.get_clipboard().set(text)
+
+    def open_terminal(self, path):
+        if path and path.is_dir():
+            core.spawn(["foot", f"--working-directory={path}"], cwd=str(path))
 
     def can_paste(self):
         formats = self.get_clipboard().get_formats()
@@ -739,14 +759,16 @@ class Desktop(Gtk.ApplicationWindow):
         if name:
             paths = self.selection()
             one = len(paths) == 1
+            copy_label = "Copy Pathname" if one else f"Copy {len(paths)} Pathnames"
             rows = [("Open", self.open_selected),
                     ("Show in Files", lambda: core.spawn(["nautilus", "--select", *map(str, paths)])),
+                    *([("Open Terminal", lambda p=paths[0]: self.open_terminal(p))] if one and paths[0].is_dir() else []),
                     None,
                     *([("Rename", lambda: GLib.timeout_add(200, lambda: self.rename() or False))] if one else []),
                     ("Duplicate", self.duplicate),
                     ("Copy", self.copy),
                     ("Cut", lambda: self.copy(cut=True)),
-                    ("Copy Pathname", self.copy_path),
+                    (copy_label, lambda ps=paths: self.copy_path(ps)),
                     None,
                     ("Move to Trash", self.trash)]
         else:
@@ -759,6 +781,8 @@ class Desktop(Gtk.ApplicationWindow):
                     ("Sort by Kind", lambda: self.sort("kind")),
                     ("Sort by Date Changed", lambda: self.sort("date")),
                     None,
+                    ("Open Terminal", lambda: self.open_terminal(self.folder)),
+                    ("Copy Pathname", lambda: self.copy_path([self.folder])),
                     ("Open Desktop Folder", lambda: core.spawn(["nautilus", "--new-window", str(self.folder)])),
                     ("Change Wallpaper…", lambda: core.spawn(["aurora-settings", "--page", "appearance"])),
                     ("Desktop Settings…", lambda: core.spawn(["aurora-settings", "--page", "desktop"]))]

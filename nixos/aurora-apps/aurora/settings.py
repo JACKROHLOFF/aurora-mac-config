@@ -79,6 +79,7 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.changed = []
         self.refresh_source = 0
         self.built = {}
+        self._fprint_busy = False
 
         self.toasts = Adw.ToastOverlay()
         self.banner = Adw.Banner(title="The battery limit needs your password to take effect.",
@@ -807,11 +808,11 @@ class SettingsWindow(Adw.ApplicationWindow):
             self.change(key, hexv, title)
             auto.set_sensitive(True)
 
-        def automatic(_b):
+        def reset_auto(_b):
             self.change(key, None, f"{title}: automatic")
             show()
         button.connect("notify::rgba", picked)
-        auto.connect("clicked", automatic)
+        auto.connect("clicked", reset_auto)
         show()
         if automatic:
             row.add_suffix(auto)
@@ -955,9 +956,62 @@ class SettingsWindow(Adw.ApplicationWindow):
                 value = f"{watts:.1f} watts"
             if value != "—":
                 g.add(Adw.ActionRow(title=title, subtitle=value.replace("-", " ")))
+        self.power_profiles(g)
         h = self.group(page, "Battery Health", "Stopping at 80% keeps the battery healthy when the Mac is usually plugged in.")
         self.choice(h, "Charge limit", "battery.chargeLimitPercent", [("No limit", None), ("80%", 80)],
                     subtitle="Takes effect after Apply (asks for your password)")
+
+    def power_profiles(self, group):
+        # Read the daemon's actual choices. Performance is hardware dependent.
+        name = "org.freedesktop.UPower.PowerProfiles"
+        row = Adw.ComboRow(title="Power mode", sensitive=False)
+        group.add(row)
+        try:
+            proxy = Gio.DBusProxy.new_for_bus_sync(
+                Gio.BusType.SYSTEM, Gio.DBusProxyFlags.NONE, None, name,
+                "/org/freedesktop/UPower/PowerProfiles", name, None)
+        except GLib.Error:
+            row.set_subtitle("Power profiles unavailable")
+            return
+
+        labels = {"power-saver": "Power Saver", "balanced": "Balanced", "performance": "Performance"}
+        choices = []
+        pending = False
+
+        def refresh(*_):
+            profiles = proxy.get_cached_property("Profiles")
+            active = proxy.get_cached_property("ActiveProfile")
+            values = [p["Profile"] for p in profiles.unpack()] if profiles else []
+            available = bool(active and active.unpack() in values)
+            with row.handler_block(handler):
+                if values != choices:
+                    choices[:] = values
+                    row.set_model(Gtk.StringList.new([labels.get(v, v) for v in choices]))
+                row.set_selected(values.index(active.unpack()) if available else Gtk.INVALID_LIST_POSITION)
+                row.set_subtitle("" if available else "Power profiles unavailable")
+                row.set_sensitive(available and not pending)
+
+        def changed(*_):
+            nonlocal pending
+            index = row.get_selected()
+            if pending or index >= len(choices):
+                return
+            value = choices[index]
+            pending = True
+            row.set_sensitive(False)
+
+            def done(result):
+                nonlocal pending
+                pending = False
+                refresh()
+                if result.returncode:
+                    self.toast("Couldn’t change power mode")
+
+            in_background(lambda: ok(["powerprofilesctl", "set", value]), done)
+
+        handler = row.connect("notify::selected", changed)
+        proxy.connect("g-properties-changed", refresh)
+        refresh()
 
     def apply_system(self):
         script = core.REPO / "apply.sh"
@@ -998,15 +1052,26 @@ class SettingsWindow(Adw.ApplicationWindow):
 
     def _test_finger(self, user):
         """Touch the sensor once and hear whether the finger is recognised."""
+        if self._fprint_busy:
+            self.toast("A Touch ID action is already in progress")
+            return
         try:
             proc = subprocess.Popen(["fprintd-verify", user], stdout=subprocess.PIPE,
                                     stderr=subprocess.STDOUT, text=True)
         except OSError:
             self.toast("Touch ID isn't available right now")
             return
+        self._fprint_busy = True
+        cancelled = {"yes": False}
         dialog = Adw.AlertDialog(heading="Test Touch ID", body="Touch the sensor with a saved finger.")
         dialog.add_response("cancel", "Cancel")
-        dialog.connect("response", lambda *_: proc.poll() is None and proc.terminate())
+
+        def on_response(*_):
+            cancelled["yes"] = True
+            if proc.poll() is None:
+                proc.terminate()
+
+        dialog.connect("response", on_response)
         dialog.present(self)
 
         def work():
@@ -1016,15 +1081,17 @@ class SettingsWindow(Adw.ApplicationWindow):
                 proc.kill()
                 proc.communicate()
                 return "No finger touched the sensor"
-            if proc.returncode < 0:
+            if cancelled["yes"] or proc.returncode < 0:
                 return None  # cancelled
             if "verify-match" in out:
                 return "Touch ID recognised your finger"
             if "verify-no-match" in out:
                 return "That finger wasn't recognised"
-            return "Touch ID couldn't check your finger"
+            _kind, msg = core.classify_fprint_error(out, proc.returncode, cancelled["yes"])
+            return msg
 
         def finished(message):
+            self._fprint_busy = False
             dialog.close()
             if message:
                 self.toast(message)
@@ -1032,15 +1099,27 @@ class SettingsWindow(Adw.ApplicationWindow):
 
     def _enroll(self, user, page):
         """Add a fingerprint, showing fprintd-enroll's progress in a dialog."""
-        dialog = Adw.AlertDialog(heading="Add a Fingerprint", body="Touch the Touch ID sensor.")
+        if self._fprint_busy:
+            self.toast("A Touch ID action is already in progress")
+            return
+        self._fprint_busy = True
+        cancelled = {"yes": False}
+        proc_box = {"proc": None}
+        dialog = Adw.AlertDialog(heading="Add a Fingerprint",
+                                 body="Confirm with your password if asked, then touch the Touch ID sensor.")
         bar = Gtk.ProgressBar(margin_top=8)
         dialog.set_extra_child(bar)
         dialog.add_response("cancel", "Cancel")
-        proc = subprocess.Popen(["fprintd-enroll", user], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                text=True, bufsize=1)
-        dialog.connect("response", lambda _d, r: proc.poll() is None and proc.terminate())
+
+        def on_response(*_):
+            cancelled["yes"] = True
+            p = proc_box["proc"]
+            if p is not None and p.poll() is None:
+                p.terminate()
+
+        dialog.connect("response", on_response)
         dialog.present(self)
-        stages = {"n": 0}
+        stages = {"n": 0, "total": 10}
 
         def update(text, fraction=None):
             dialog.set_body(text)
@@ -1049,24 +1128,78 @@ class SettingsWindow(Adw.ApplicationWindow):
             return False
 
         def work():
+            # Request interactive Polkit authorization first so stale-agent or
+            # cancellation states surface cleanly before claiming the sensor.
+            try:
+                auth_proc = subprocess.Popen([
+                    "pkcheck", "--allow-user-interaction",
+                    "--action-id", "net.reactivated.fprint.device.enroll",
+                    "--process", str(os.getpid()),
+                ], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            except OSError:
+                auth_proc = None
+            if auth_proc is not None:
+                proc_box["proc"] = auth_proc
+                if cancelled["yes"] and auth_proc.poll() is None:
+                    auth_proc.terminate()
+                try:
+                    auth_out, _ = auth_proc.communicate(timeout=120)
+                except subprocess.TimeoutExpired:
+                    auth_proc.kill()
+                    auth_proc.communicate()
+                    return (False, "denied", "Authentication timed out.")
+                if cancelled["yes"]:
+                    return (False, "cancelled", "")
+                if auth_proc.returncode != 0:
+                    kind, msg = core.classify_fprint_error(auth_out, auth_proc.returncode, cancelled["yes"])
+                    return (False, kind, msg)
+
+            stages["total"] = core.fprint_enroll_stages(default=10)
+            GLib.idle_add(update, "Rest your finger on the Touch ID sensor.", 0.0)
+            try:
+                proc = subprocess.Popen(["fprintd-enroll", user], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                        text=True, bufsize=1)
+            except OSError as e:
+                return (False, "unavailable", f"Touch ID sensor is unavailable ({e.strerror}).")
+            proc_box["proc"] = proc
+            if cancelled["yes"] and proc.poll() is None:
+                proc.terminate()
+
             done_ok = False
+            lines = []
             for line in proc.stdout:
+                lines.append(line)
                 if "enroll-stage-passed" in line:
                     stages["n"] += 1
-                    GLib.idle_add(update, f"Lift your finger and touch again ({stages['n']} so far).",
-                                  min(0.95, stages["n"] / 10))
+                    total = max(stages["total"], stages["n"])
+                    GLib.idle_add(
+                        update,
+                        f"Lift your finger and touch again ({stages['n']} of {total}).",
+                        min(0.95, stages["n"] / total),
+                    )
                 elif "enroll-retry-scan" in line or "enroll-swipe-too-short" in line or "enroll-finger-not-centered" in line:
                     GLib.idle_add(update, "Try again: rest your finger flat on the sensor.")
                 elif "enroll-completed" in line:
                     done_ok = True
+                    GLib.idle_add(update, "Fingerprint saved.", 1.0)
                 elif "enroll-duplicate" in line:
                     GLib.idle_add(update, "That finger is already saved.")
-            proc.wait()
-            return done_ok
+                elif "enroll-data-full" in line:
+                    GLib.idle_add(update, "Touch ID storage is full.")
+            rc = proc.wait()
+            if done_ok:
+                return (True, "ok", "Fingerprint added")
+            kind, msg = core.classify_fprint_error("".join(lines), rc, cancelled["yes"])
+            return (False, kind, msg)
 
-        def finished(done_ok):
+        def finished(result):
+            self._fprint_busy = False
+            done_ok, kind, msg = result
             dialog.close()
-            self.toast("Fingerprint added" if done_ok else "No fingerprint added")
+            if done_ok:
+                self.toast("Fingerprint added")
+            elif kind != "cancelled":
+                self.toast(msg or "No fingerprint added")
             self._rebuild_page("touchid")
         in_background(work, finished)
 
@@ -1079,14 +1212,31 @@ class SettingsWindow(Adw.ApplicationWindow):
             self.stack.set_visible_child_name(pid)
 
     def _remove_fingers(self, user):
+        if self._fprint_busy:
+            self.toast("A Touch ID action is already in progress")
+            return
         dialog = Adw.AlertDialog(heading="Remove all fingerprints?", body="You'll use your password until you add one again.")
         dialog.add_response("cancel", "Cancel")
         dialog.add_response("remove", "Remove")
         dialog.set_response_appearance("remove", Adw.ResponseAppearance.DESTRUCTIVE)
-        dialog.connect("response", lambda _d, r: r == "remove" and in_background(
-            lambda: ok(["fprintd-delete", user]),
-            lambda res: (self.toast("Couldn't remove your fingerprints" if res.returncode else "Fingerprints removed"),
-                         self._rebuild_page("touchid"))))
+
+        def answer(_d, r):
+            if r != "remove":
+                return
+            self._fprint_busy = True
+
+            def done(res):
+                self._fprint_busy = False
+                if res.returncode == 0:
+                    self.toast("Fingerprints removed")
+                else:
+                    _kind, msg = core.classify_fprint_error(res.stdout + "\n" + res.stderr, res.returncode)
+                    self.toast(msg or "Couldn't remove your fingerprints")
+                self._rebuild_page("touchid")
+
+            in_background(lambda: ok(["fprintd-delete", user]), done)
+
+        dialog.connect("response", answer)
         dialog.present(self)
 
     # -- About ---------------------------------------------------------------------------
@@ -1113,7 +1263,8 @@ class SettingsWindow(Adw.ApplicationWindow):
         g = self.group(page)
         model = Path("/proc/device-tree/model")
         mem = int(re.search(r"MemTotal:\s+(\d+)", Path("/proc/meminfo").read_text()).group(1)) // (1024 * 1024)
-        df = run(["df", "-h", "--output=size,avail", "/"]).splitlines()[-1].split()
+        df_lines = run(["df", "-h", "--output=size,avail", "/"]).splitlines()
+        df = df_lines[-1].split() if df_lines else []
         rows = [
             ("Model", model.read_text().strip("\x00 \n") if model.exists() else "MacBook Pro"),
             ("Chip", "Apple M4 Pro"),

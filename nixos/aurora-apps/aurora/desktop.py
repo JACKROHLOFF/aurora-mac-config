@@ -6,6 +6,7 @@
     aurora-desktop get [KEY]        show a setting (or all of them)
     aurora-desktop display-report   what the built-in screen is doing (mode, adaptive refresh, HDR)
     aurora-desktop display-check    each screen's scale, and which apps are drawn sharp (Wayland)
+    aurora-desktop doctor [--json]  read-only system, desktop and hardware health check
     aurora-desktop retina [ID]      open ChatGPT / Codex on Wayland, so it's sharp
     aurora-desktop generate         only rewrite the config files
     aurora-desktop start|stop PART  start or stop one part
@@ -22,6 +23,7 @@
 Parts: hyprland, bar, dock, notifications, wallpaper, idle, icons (files on the desktop).
 """
 
+import fcntl
 import json
 import os
 import re
@@ -109,12 +111,15 @@ def start(part, s=None):
     PIDS.mkdir(parents=True, exist_ok=True)
     log = open(core.STATE / f"{part}.log", "w")
     try:
-        proc = subprocess.Popen(cmd, stdout=log, stderr=log, stdin=subprocess.DEVNULL, start_new_session=True)
+        proc = subprocess.Popen(cmd, stdout=log, stderr=log, stdin=subprocess.DEVNULL,
+                                start_new_session=True, env=core.clean_env())
     except OSError as e:
         # One missing program shouldn't stop the rest of the desktop.
         print(f"aurora-desktop: couldn't start {part} ({cmd[0]}): {e.strerror}", file=sys.stderr)
         log.write(f"couldn't start {cmd[0]}: {e}\n")
         return
+    finally:
+        log.close()
     (PIDS / part).write_text(str(proc.pid))
 
 
@@ -126,6 +131,10 @@ def refresh(parts=None):
     for part in parts:
         if part in PARTS:
             stop(part)
+    # Volume OSD starts on demand; stop any running copy when theme/panels refresh
+    # so the next volume key press picks up updated colours and binaries.
+    if "notifications" in parts or "bar" in parts:
+        subprocess.run(["pkill", "-f", r"/\.aurora-volume-wrapped( |$)"], check=False)
     time.sleep(0.2)
     for part in parts:
         if part in PARTS:
@@ -141,21 +150,93 @@ def session():
         start(part, s)
 
 
-def lock():
-    """Lock the screen, and return once it's locked: before sleep, swayidle
-    waits for this, so the Mac never sleeps unlocked."""
-    if subprocess.run(["pidof", "hyprlock"], stdout=subprocess.DEVNULL).returncode == 0:
-        return  # already locked
-    s = core.load()
-    generate.lock_screen(s, core.theme(s))  # always the current wallpaper and name
-    log = open(core.STATE / "lock.log", "w")
+LOCK_TIMEOUT_S = 4.0
+LOCK_READY_MARKER = "onLockLocked called"
+
+
+def _run_swaylock_fallback(s):
+    """Start swaylock -f and verify it is alive before returning."""
     try:
-        subprocess.Popen(["hyprlock", "--config", str(core.STATE / "hyprlock.conf")], stdout=log, stderr=log,
-                         stdin=subprocess.DEVNULL, start_new_session=True)
-    except OSError:
-        # Without hyprlock (outside PoppyOS), the plain lock screen.
-        os.execvp("swaylock", ["swaylock", "-f", "-c", core.theme(s)["colors"]["base"]])
-    time.sleep(0.6)
+        res = subprocess.run(
+            ["swaylock", "-f", "-c", core.theme(s)["colors"]["base"]],
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print(f"aurora-desktop lock: swaylock fallback failed: {e}", file=sys.stderr)
+        return False
+    if res.returncode != 0:
+        err = (res.stderr or "").strip()
+        print(f"aurora-desktop lock: swaylock exited {res.returncode}" + (f": {err}" if err else ""), file=sys.stderr)
+        return False
+    return subprocess.run(["pidof", "swaylock"], stdout=subprocess.DEVNULL).returncode == 0
+
+
+def lock(timeout=LOCK_TIMEOUT_S):
+    """Lock the screen, and return once the compositor confirms lock acquisition.
+
+    Serializes duplicate requests via a file lock, waits for hyprlock's
+    compositor-confirmed `onLockLocked called` log entry (writing directly to
+    lock.log so hyprlock never hits SIGPIPE after we exit), and falls back to
+    swaylock if hyprlock is unavailable or exits before acquiring the lock.
+    """
+    core.STATE.mkdir(parents=True, exist_ok=True)
+    lock_guard = open(core.STATE / "lock.lock", "w")
+    try:
+        fcntl.flock(lock_guard.fileno(), fcntl.LOCK_EX)
+        if subprocess.run(["pidof", "hyprlock"], stdout=subprocess.DEVNULL).returncode == 0:
+            return  # already locked
+        if subprocess.run(["pidof", "swaylock"], stdout=subprocess.DEVNULL).returncode == 0:
+            return  # fallback locker already active
+        s = core.load()
+        generate.lock_screen(s, core.theme(s))  # always the current wallpaper, name & fingerprint flag
+        log_path = core.STATE / "lock.log"
+        log = open(log_path, "w")
+        try:
+            proc = subprocess.Popen(
+                ["hyprlock", "--config", str(core.STATE / "hyprlock.conf")],
+                stdout=log, stderr=log, stdin=subprocess.DEVNULL, start_new_session=True,
+                env=core.clean_env(),
+            )
+        except OSError:
+            log.close()
+            if _run_swaylock_fallback(s):
+                return
+            raise SystemExit("aurora-desktop lock: neither hyprlock nor swaylock could lock the session.")
+        log.close()
+
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            try:
+                if LOCK_READY_MARKER in log_path.read_text(errors="replace"):
+                    return
+            except OSError:
+                pass
+            if proc.poll() is not None:
+                break
+            time.sleep(0.025)
+
+        if proc.poll() is None:
+            # hyprlock is still alive after the bounded wait; check once more.
+            try:
+                if LOCK_READY_MARKER in log_path.read_text(errors="replace"):
+                    return
+            except OSError:
+                pass
+            print("aurora-desktop lock: hyprlock did not report compositor lock within "
+                  f"{timeout:.1f}s (pid {proc.pid} still running).", file=sys.stderr)
+            raise SystemExit(1)
+
+        # hyprlock exited before acquiring the lock: try the fallback.
+        print(f"aurora-desktop lock: hyprlock exited ({proc.returncode}) before lock acquisition; trying swaylock.",
+              file=sys.stderr)
+        if _run_swaylock_fallback(s):
+            return
+        raise SystemExit("aurora-desktop lock: hyprlock exited early and swaylock fallback failed.")
+    finally:
+        try:
+            fcntl.flock(lock_guard.fileno(), fcntl.LOCK_UN)
+        finally:
+            lock_guard.close()
 
 
 def _parse(value):
@@ -262,7 +343,8 @@ def _screen(w):
     m = next((m for m in monitors if m["id"] == w.get("monitor")), monitors[0] if monitors else None)
     if not m:
         return 0, 0, 1728, 1117, [0, 0, 0, 0]
-    return m["x"], m["y"], round(m["width"] / m["scale"]), round(m["height"] / m["scale"]), m["reserved"]
+    w_px, h_px = (m["height"], m["width"]) if m.get("transform", 0) % 2 else (m["width"], m["height"])
+    return m["x"], m["y"], round(w_px / m["scale"]), round(h_px / m["scale"]), m["reserved"]
 
 
 def _title_bar(w):
@@ -368,7 +450,9 @@ def window(action, address=None):
             _zoom_tiled(w, a, zoomed)
         live = {c["address"] for c in core.hyprctl_json("clients") or []}
         ZOOMED.parent.mkdir(parents=True, exist_ok=True)
-        ZOOMED.write_text(json.dumps({k: v for k, v in zoomed.items() if k in live}))
+        tmp = ZOOMED.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps({k: v for k, v in zoomed.items() if k in live}))
+        tmp.replace(ZOOMED)
     else:
         raise SystemExit("Usage: aurora-desktop window close|minimize|zoom|float|focus [ADDRESS]")
 
@@ -438,7 +522,8 @@ def app(action, address=None):
             _dispatch(*(hide(c) for c in mine if _visible(c)))
     elif action == "hide-others":
         ws = (w.get("workspace") or {}).get("id")
-        others = [c for c in clients if c.get("class") != cls and _visible(c) and c["workspace"]["id"] == ws]
+        others = [c for c in clients if c.get("class") != cls and _visible(c)
+                  and (c.get("workspace") or {}).get("id") == ws]
         if others:
             _dispatch(*(hide(c) for c in others))
     elif action == "show-all":
@@ -488,6 +573,9 @@ def main(argv=None):
     elif cmd == "display-check":
         from . import retina
         retina.report()
+    elif cmd == "doctor":
+        from . import doctor
+        doctor.run(args)
     elif cmd == "retina":
         from . import retina
         retina.launch(args)
