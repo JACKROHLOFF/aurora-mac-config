@@ -356,9 +356,10 @@ PARTS_FOR = {
     "windows": ["hyprland"],
     "motion": ["hyprland"],
     "appearance.wallpaper": ["wallpaper"],
-    "appearance": ["hyprland", "bar", "dock", "notifications"],
+    "appearance": ["hyprland", "bar", "dock", "notifications", "icons"],
     "topBar": ["bar"],
     "dock": ["dock"],
+    "desktopIcons": ["icons"],
     "controlCenter": ["notifications", "bar"],
     "lock": ["idle"],
     "battery": ["system"],
@@ -371,7 +372,7 @@ def parts_for(dotted):
     for prefix in PARTS_FOR:
         if (dotted == prefix or dotted.startswith(prefix + ".")) and len(prefix) > len(best):
             best = prefix
-    return PARTS_FOR.get(best, ["hyprland", "bar", "dock", "notifications", "wallpaper", "idle"])
+    return PARTS_FOR.get(best, ["hyprland", "bar", "dock", "notifications", "wallpaper", "idle", "icons"])
 
 
 def wallpapers():

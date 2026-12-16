@@ -685,6 +685,11 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.choice(d, "Position", "dock.position", [("Bottom", "bottom"), ("Left", "left"), ("Right", "right")])
         self.choice(d, "Size", "dock.iconSize", [("Small", 36), ("Medium", 44), ("Large", 56), ("Extra large", 68)])
 
+        f = self.group(page, "Desktop", "Files in your Desktop folder sit on the wallpaper.")
+        self.switch(f, "Show files on the desktop", "desktopIcons.enabled")
+        self.choice(f, "Icon size", "desktopIcons.size", [("Small", 48), ("Medium", 64), ("Large", 80)])
+        self.switch(f, "Snap to grid", "desktopIcons.snapToGrid", "Icons line up in rows and columns")
+
         w = self.group(page, "Windows")
         self.choice(w, "Window style", "windows.style",
                     [("Overlapping, like macOS", "overlapping"), ("Tiled, side by side", "tiled")],

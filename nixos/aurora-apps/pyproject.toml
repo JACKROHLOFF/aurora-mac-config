@@ -12,6 +12,7 @@ requires-python = ">=3.11"
 aurora-desktop = "aurora.desktop:main"
 aurora-settings = "aurora.settings:main"
 aurora-launchpad = "aurora.launchpad:main"
+aurora-icons = "aurora.icons:main"
 aurora-controlcenter = "aurora.controlcenter:main"
 
 [tool.setuptools]

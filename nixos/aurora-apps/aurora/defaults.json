@@ -120,6 +120,11 @@
         "dev.aurora.Settings"
       ]
     },
+    "desktopIcons": {
+      "enabled": true,
+      "size": 64,
+      "snapToGrid": true
+    },
     "controlCenter": {
       "enabled": true
     },

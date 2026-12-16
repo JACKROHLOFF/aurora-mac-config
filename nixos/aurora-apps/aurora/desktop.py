@@ -19,7 +19,7 @@
     aurora-desktop lock             lock the screen
     aurora-desktop power restart|shutdown|logout
 
-Parts: hyprland, bar, dock, notifications, wallpaper, idle.
+Parts: hyprland, bar, dock, notifications, wallpaper, idle, icons (files on the desktop).
 """
 
 import json
@@ -34,7 +34,7 @@ from pathlib import Path
 from . import core, generate
 
 PIDS = core.STATE / "pids"
-PARTS = ["wallpaper", "bar", "dock", "notifications", "idle"]
+PARTS = ["wallpaper", "bar", "dock", "notifications", "idle", "icons"]
 # Old copies of a part started some other way (before aurora-desktop).
 STRAYS = {
     "bar": r"(^|/)\.?waybar(-wrapped)?( |$)",
@@ -43,6 +43,7 @@ STRAYS = {
     "notifications": r"(^|/)(\.?swaync(-wrapped)?|mako|\.aurora-controlcenter-wrapped)( |$)",
     "wallpaper": r"(^|/)\.?hyprpaper(-wrapped)?( |$)",
     "idle": r"(^|/)\.?swayidle(-wrapped)?( |$)",
+    "icons": r"/\.aurora-icons-wrapped( |$)",
 }
 
 
@@ -60,6 +61,8 @@ def _command(part, s):
             # background so Control Center and the menu-bar menus open instantly.
             return ["aurora-controlcenter", "--gapplication-service"]
         return ["mako", "--config", str(st / "mako.conf")]
+    if part == "icons":
+        return ["aurora-icons"] if s["desktopIcons"]["enabled"] else None
     if part == "idle":
         lk = s["lock"]
         if not lk["enabled"]:
