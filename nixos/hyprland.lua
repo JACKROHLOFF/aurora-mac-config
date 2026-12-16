@@ -75,9 +75,7 @@ end
 -- starts with them, as the notifications part.
 hl.on("hyprland.start", function ()
     set_cursor()
-    hl.exec_cmd("aurora-desktop session")
-    -- App Library waits in the background, so it opens instantly.
-    hl.exec_cmd("aurora-launchpad --gapplication-service")
+    hl.exec_cmd(aurora_desktop .. " session")
 end)
 hl.on("config.reloaded", set_cursor)
 
@@ -555,9 +553,15 @@ hl.bind(mod .. " + CTRL + mouse:272", hl.dsp.window.drag(),   { mouse = true })
 hl.bind(mod .. " + CTRL + mouse:273", hl.dsp.window.resize(), { mouse = true })
 
 -- Volume, brightness and media keys. These also work on the lock screen.
-hl.bind("XF86AudioRaiseVolume",  hl.dsp.exec_cmd("wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+"), { locked = true, repeating = true })
-hl.bind("XF86AudioLowerVolume",  hl.dsp.exec_cmd("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"),      { locked = true, repeating = true })
-hl.bind("XF86AudioMute",         hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"),     { locked = true })
+-- Reuse one overlay during key repeat. Start it on demand if it isn't running.
+local function volume_key(key, command, repeating)
+    local show = "busctl --user call dev.aurora.Volume /dev/aurora/Volume org.freedesktop.Application Activate 'a{sv}' 0"
+    hl.bind(key, hl.dsp.exec_cmd(command .. " && (" .. show .. " 2>/dev/null || aurora-volume)"),
+            { locked = true, repeating = repeating })
+end
+volume_key("XF86AudioRaiseVolume", "wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+", true)
+volume_key("XF86AudioLowerVolume", "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-", true)
+volume_key("XF86AudioMute", "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle", false)
 hl.bind("XF86AudioMicMute",      hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"),   { locked = true })
 hl.bind("XF86MonBrightnessUp",   hl.dsp.exec_cmd("brightnessctl -e4 -n2 set 5%+"),                  { locked = true, repeating = true })
 hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd("brightnessctl -e4 -n2 set 5%-"),                  { locked = true, repeating = true })

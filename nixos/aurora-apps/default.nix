@@ -48,13 +48,17 @@ python3Packages.buildPythonApplication {
 
   # The apps need a running desktop to test; the build checks they import,
   # and runs the checks in tests/ that need no desktop.
-  pythonImportsCheck = [ "aurora.core" "aurora.generate" "aurora.desktop" "aurora.retina" "aurora.deskfiles" ];
+  pythonImportsCheck = [ "aurora.core" "aurora.generate" "aurora.desktop" "aurora.doctor" "aurora.retina" "aurora.deskfiles" ];
   checkPhase = ''
     runHook preCheck
-    PYTHONPATH=$out/${python3Packages.python.sitePackages}''${PYTHONPATH:+:$PYTHONPATH} \
-      ${python3Packages.python.interpreter} tests/check_retina.py
-    PYTHONPATH=$out/${python3Packages.python.sitePackages}''${PYTHONPATH:+:$PYTHONPATH} \
-      ${python3Packages.python.interpreter} tests/check_deskfiles.py
+    export PYTHONPATH=$out/${python3Packages.python.sitePackages}''${PYTHONPATH:+:$PYTHONPATH}
+    ${python3Packages.python.interpreter} tests/check_retina.py
+    ${python3Packages.python.interpreter} tests/check_deskfiles.py
+    ${python3Packages.python.interpreter} tests/check_battery.py
+    ${python3Packages.python.interpreter} tests/check_desktop.py
+    ${python3Packages.python.interpreter} tests/check_doctor.py
+    ${python3Packages.python.interpreter} tests/check_login.py
+    ${python3Packages.python.interpreter} tests/check_preferences.py
     runHook postCheck
   '';
 

@@ -30,7 +30,7 @@ sudo nmtui
 curl -fsSL https://raw.githubusercontent.com/JACKROHLOFF/aurora-mac-config/main/setup.sh | bash
 ```
 
-This downloads the config to `~/aurora-mac-config` and applies it **until the next restart**, so a restart undoes it if anything goes wrong. It asks for your password. The first time it downloads a lot and can take 10 to 30 minutes.
+This downloads the config to `~/aurora-mac-config` and applies it **until the next restart**, so a restart returns to the saved generation. The configuration files persist. It asks for your password. The first time it downloads a lot and can take 10 to 30 minutes.
 
 **If it ends with an error:** take a photo of the last lines on the screen and send it to Claude in the Claude app on your phone. Most first-time errors are a single wrong name, quick to fix. Running the same line again later picks up the fix.
 
@@ -44,7 +44,7 @@ exit
 
 Log in again on the same screen. Hyprland starts, with the bar along the top beside the notch.
 
-**If the screen stays black or Hyprland closes:** press **Ctrl+Option+F2** (if nothing happens, hold **fn** too) for a second text screen, log in there, and restart. Everything from step 2 is undone at restart:
+**If the screen stays black or Hyprland closes:** press **Ctrl+Option+F2** (if nothing happens, hold **fn** too) for a second text screen, log in there, and try `sudo chvt 1` to return. If the temporary desktop failed, restart to return to the saved generation. See [recovery](RECOVERY.md) for restoring files.
 
 ```bash
 sudo reboot

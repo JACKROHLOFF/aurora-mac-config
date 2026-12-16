@@ -16,22 +16,26 @@ It downloads this repository to `~/aurora-mac-config` and applies it until the n
 ~/aurora-mac-config/apply.sh switch
 ```
 
-Later changes refresh the desktop on their own. Full walkthrough: [docs/DAY-ONE.md](docs/DAY-ONE.md).
+For the J616 graphical login rollout, use [one attended boot](docs/ATTENDED-BOOT.md) to check Login, battery persistence and recovery.
+
+See [recovery and deployment](docs/RECOVERY.md), the [first-day walkthrough](docs/DAY-ONE.md) and [hardware checks](docs/HARDWARE.md) for speaker protection, power modes, video decoding and battery benchmarks.
 
 ## What you get
 
+- **Desktop icons** show files and folders from your Desktop folder on the built-in screen. Click to select, drag to rearrange, double-click to open, or right-click for more actions. Positions are saved. In Settings → Desktop & Dock, you can hide the icons, change their size or turn off Snap to grid.
 - **Menu bar** in the notch strip: the  menu (About, System Settings, App Library, Lock, Restart, Shut Down, Log Out), the active app's name (click it for the app's menu, like macOS: New Window, Settings…, Hide, Hide Others, Show All, Minimize, Zoom, its windows, Quit and Force Quit), desktop dots, icons for Wi-Fi, Bluetooth, volume and battery, the Control Center button, and the clock. The bell only shows when there are notifications (or Do Not Disturb is on).
 - **Dock** with your pinned apps, a dot under each open app, and the App Library button at its start.
 - **App Library** (⌘ Space or the Dock button): a card of every app that grows out of the Dock button. Type to search; rarely used tools are in the Utilities folder.
 - **Control Center** (the button by the clock, or the clock itself): a small card that springs out of the corner with Wi-Fi, Bluetooth, Do Not Disturb, brightness, volume and what's playing, and your notifications underneath.
+- **Volume keys** show the current output level or mute state near the bottom of the active screen. The indicator disappears after 1.3 seconds and stays out of notification history.
 - **Wi-Fi, Bluetooth and Sound menus**: click those icons in the menu bar for a small menu like the Mac's: a switch, nearby networks or your devices or speakers, and a way to Settings.
 - **Notifications** slide in under the menu bar's right end and wait in Control Center until you click or clear them. Do Not Disturb keeps them quiet.
 - **The Mac's pointer** (black arrow, hand, text beam) everywhere.
 - **Lock screen**: your wallpaper, your name and a password field, nothing else (Touch ID works too once a finger is added). The name is set in Settings → Lock Screen.
 - **Readable on any colour**: text on the title bars, menu bar, Dock, panels and accent turns dark on light colours and light on dark ones by itself.
 - **Sharp on the Retina screen**: apps draw at 2x natively (`aurora-desktop display-check` lists any that don't).
-- **Files**: right-click → Copy Pathname copies the full path of what you picked (or of the folder, on empty space).
-- **Settings** (⌘ ,): Wi-Fi, Bluetooth, Sound, Displays, Desktop & Dock, Menu Bar, Date & Time, Appearance, Animations, Notifications, Keyboard & Trackpad, Lock Screen, Battery, Touch ID and About. Everything happens inside Settings: joining hidden networks, pairing Bluetooth devices, per-app volume, arranging external screens, adding and testing fingerprints, adaptive refresh and HDR, and how much power the Mac is using.
+- **Files** — Right-click a folder or empty space inside it and choose **Open Terminal** to start a shell there. **Copy Pathname** copies the full path of the selection or current folder.
+- **Settings** (⌘ ,): Wi-Fi, Bluetooth, Sound, Displays, Desktop & Dock, Menu Bar, Date & Time, Appearance, Animations, Notifications, Keyboard & Trackpad, Lock Screen, Battery, Touch ID and About. Everything happens inside Settings: joining hidden networks, pairing Bluetooth devices, per-app volume, arranging external screens, adding and testing fingerprints, adaptive refresh, HDR, power modes and battery use.
 - **Windows** with red (close), yellow (minimize to the Dock) and green (zoom) buttons on one title bar, the same in every app (Chrome and Files use ours, because Hyprland ignores an app's own minimize button). Choose how windows behave in Settings → Desktop & Dock: **overlapping** like macOS (every window floats and can be dragged by its title bar; zoom fills the space between the menu bar and the Dock without going full screen, click again to go back), or **tiled** side by side (zoom gives the window its own desktop, so nothing hides behind it).
 - **The clock follows your location**: the time zone is set from Wi-Fi location and changes when you travel.
 - **One look**: the same colours, spacing, rounding, font (Inter) and motion everywhere. Windows and desktops move on springs; popups grow out of what you clicked.
@@ -40,15 +44,16 @@ Later changes refresh the desktop on their own. Full walkthrough: [docs/DAY-ONE.
 
 ## Turning things on and off
 
-Every choice lives in `nixos/settings.json`, and you can change it in three ways:
+Personal changes are saved in `~/.config/aurora/settings.json` on first edit. The existing repository choices are imported automatically. You can change them in three ways:
 
 - **in Settings**, where it takes effect right away;
 - **in a terminal**: `aurora-desktop set dock.enabled false`, and `aurora-desktop get` shows them all;
-- **by asking an AI agent** to edit `nixos/settings.json`.
+- **by asking an AI agent** to edit `~/.config/aurora/settings.json`.
 
 | Setting | What it does | Default |
 |---|---|---|
 | `dock.enabled`, `dock.autoHide`, `dock.position`, `dock.iconSize`, `dock.pinned` | The Dock | on, always shown, bottom, 44, Files / Chrome / Terminal / Settings |
+| `desktopIcons.enabled`, `desktopIcons.size`, `desktopIcons.snapToGrid` | Show desktop files, icon size (48, 64 or 80), align to grid | on, 64, on |
 | `topBar.showAppName`, `showDesktopDots`, `showBatteryPercent`, `showDate`, `clock24Hour`, `showSeconds` | What the menu bar shows | all on except 24-hour and seconds |
 | `controlCenter.enabled` | Control Center, the menu-bar menus and Aurora's notifications (off: plain notifications) | on |
 | `windows.style` | `overlapping` (like macOS) or `tiled` (side by side) | overlapping |
@@ -64,7 +69,7 @@ Every choice lives in `nixos/settings.json`, and you can change it in three ways
 | `display.panelVrr`, `display.autoHdr` | Adaptive refresh (ProMotion) on the built-in screen (`1` on, `2` only for full-screen apps, `0` off); HDR for full-screen videos and games | on, on |
 | `display.external` | External screens by name (`"DP-1": {"place": "right", "mode": "preferred", "scale": "auto", "mirror": false}`), set in Settings → Displays | none |
 | `launchpad.hiddenApps` | Apps to leave out of the App Library, by desktop file name | none |
-| `battery.chargeLimitPercent` | Stop charging at 80% (`null` = no limit). The only one that needs `./apply.sh` | no limit |
+| `battery.chargeLimitPercent` | Stop charging at 80% (`null` = no limit). Apply checks UPower and both controller thresholds before saving | no limit |
 
 ## Keys
 
@@ -102,20 +107,20 @@ The same as on a Mac: ⌘ is Command (Super), ⌥ Option, ⌃ Control, ⇧ Shift
 
 | File | What it is |
 |---|---|
-| `nixos/settings.json` | Your choices. Only what differs from the defaults needs to be here. |
+| `nixos/settings.json` | Initial preferences, imported on first edit. |
 | `nixos/aurora-apps/aurora/defaults.json` | Every setting's default, plus the shared look (colours, font, rounding, cursor, motion). |
 | `nixos/aurora-apps/` | Aurora's own pieces, in Python with GTK 4: `aurora-desktop` (runs the desktop's parts from settings.json, and the window buttons), Settings, App Library (`launchpad.py`) and Control Center (`controlcenter.py`, also the  menu and the Wi-Fi, Bluetooth and Sound menus; `notifications.py` makes it the notification service), which share `ui.py` (look and motion) and `popup.py` (cards that grow out of what you clicked). |
 | `nixos/hyprland.lua` | Hyprland's config: displays, motion, title bars, keys, trackpad, window rules. Reads your settings each time it loads. |
 | `nixos/desktop.nix` | Installs Hyprland, the apps, the wallpaper, fonts (and which font websites get for Apple's) and app themes. |
 | `nixos/dock-aurora.go` | Our additions to the Dock: sharp icons, ChatGPT/Codex on Wayland, a faster Close All Windows. |
-| `nixos/nautilus/` | Files' right-click additions (Copy Pathname). |
+| `nixos/nautilus/` | Files' right-click additions (Copy Pathname and Open Terminal). |
 | `nixos/branding.nix`, `nixos/branding/`, `nixos/wallpapers/` | PoppyOS: the name, the poppy (traced from the owner's drawing) and the Wildflowers wallpaper. |
 | `nixos/aurora-stereo.json` | The Focus Stereo sound filter (PipeWire), loaded by `desktop.nix`. |
 | `nixos/default.nix` | Entry point; imports the others. |
 | `nixos/unfree.nix` | The apps that aren't open source and are allowed in (Claude Code, the Claude app, Chrome). |
 | `nixos/claude-code.nix` | Claude Code. |
 | `nixos/claude-desktop.nix`, `claude-desktop-package.nix` | The Claude desktop app, unpacked from Anthropic's official arm64 .deb (update instructions inside). |
-| `nixos/mac.nix` | Battery charge limit, and the time zone following your location. |
+| `nixos/mac.nix` | Power profiles, speaker upgrade support and automatic time zone. |
 | `setup.sh` | The one-line setup: downloads or updates this repository, then runs `apply.sh`. |
 | `apply.sh` | Puts the config in place, rebuilds, and refreshes the desktop. |
 | `CLAUDE.md` | Notes for AI agents editing this repository. |

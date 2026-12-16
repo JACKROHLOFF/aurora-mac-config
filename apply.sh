@@ -1,15 +1,22 @@
 #!/usr/bin/env bash
 # Apply aurora-mac-config to this Mac.
 #
-#   ./apply.sh          try it: active now, gone after the next restart
+#   ./apply.sh          test activation until reboot (configuration files persist)
 #   ./apply.sh switch   keep it: becomes the default at every startup
-#   ./apply.sh build    only check that it builds; changes nothing
+#   ./apply.sh build    only check that it builds; leaves /etc/nixos untouched
 #
-# It copies nixos/ to /etc/nixos/mac, makes /etc/nixos/owner.nix import it
-# (once), then runs nixos-rebuild. It asks for your password for those steps.
+# In test/switch/boot modes it copies nixos/ to /etc/nixos/mac, makes
+# /etc/nixos/owner.nix import it (once), then runs nixos-rebuild. In build mode
+# it stages a temporary copy so /etc/nixos is never modified. It asks for your
+# password for privileged steps.
 set -euo pipefail
 
 mode=${1:-test}
+login=${2:-}
+if (( $# > 2 )) || [[ -n $login && $login != --graphical-login ]]; then
+  echo "Usage: $0 [test|switch|build|boot] [--graphical-login]" >&2
+  exit 2
+fi
 case $mode in
   test | switch | build | boot) ;;
   *)
@@ -20,70 +27,55 @@ esac
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 etc=/etc/nixos
-dest=$etc/mac
-
 if [[ ! -f $etc/flake.nix || ! -f $etc/owner.nix ]]; then
-  echo "This doesn't look like an Aurora NixOS install: $etc/flake.nix or $etc/owner.nix is missing." >&2
+  echo "This doesn't look like an Aurora NixOS install." >&2
   exit 1
 fi
 
-# Copy the modules in. A fresh copy each time, so deleted files go away too.
-sudo rm -rf "$dest.new"
-sudo mkdir -p "$dest.new"
-sudo cp -R "$here/nixos/." "$dest.new/"
-sudo rm -rf "$dest"
-sudo mv "$dest.new" "$dest"
-
-# The first time: keep Aurora's generated owner.nix as owner-base.nix and
-# put a small owner.nix in its place that imports both it and ./mac.
-marker="# aurora-mac-config"
-if ! sudo grep -qF "$marker" "$etc/owner.nix"; then
-  if [[ -e $etc/owner-base.nix ]]; then
-    echo "$etc/owner-base.nix already exists, but owner.nix doesn't import ./mac. Fix this by hand." >&2
-    exit 1
-  fi
-  sudo mv "$etc/owner.nix" "$etc/owner-base.nix"
-  printf '%s\n' \
-    "$marker: your generated settings plus the folder copied from aurora-mac-config." \
-    "# Put your own changes in ~/aurora-mac-config, not here." \
-    '{ ... }:' \
-    '{' \
-    '  imports = [' \
-    '    ./owner-base.nix' \
-    '    ./mac' \
-    '  ];' \
-    '}' | sudo tee "$etc/owner.nix" >/dev/null
-  echo "owner.nix now imports ./owner-base.nix (Aurora's original) and ./mac."
+if [[ $mode == boot && ! -e /etc/pam.d/greetd &&
+      ( $login == --graphical-login || -f $etc/mac/graphical-login.enabled ) ]]; then
+  /run/current-system/sw/bin/poppyos-login-check pre-boot
 fi
-
-# A flake in a git folder only sees files git knows about.
-if [[ -d $etc/.git ]]; then
-  sudo git -C "$etc" add -A
-fi
-
-if [[ $mode == build ]]; then
-  nixos-rebuild build --flake "$etc#aurora"
-else
-  sudo nixos-rebuild "$mode" --flake "$etc#aurora"
-fi
+sudo /run/current-system/sw/bin/bash "$here/deploy.sh" "$mode" "$login"
+if [[ $mode == build ]]; then exit 0; fi
 
 start_hint="To start Hyprland: if you're on the Mac's own screen, type exit and log in again."
 
 # Inside the desktop already: reload it so the change shows right away.
 if [[ $mode == test || $mode == switch ]] && [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; then
-  /run/current-system/sw/bin/aurora-desktop refresh --quiet || true
-  # Launchpad waits in the background; restart it so it runs the new version.
-  pkill -f '[.]aurora-launchpad-wrapped' || true
-  setsid -f aurora-launchpad --gapplication-service >/dev/null 2>&1 || true
+  sw=/run/current-system/sw/bin
+  # The first upgrade retires the unsupervised Launchpad. Subsequent
+  # refreshes are handled entirely by systemd.
+  if ! systemctl --user is-active --quiet poppyos-launchpad.service; then
+    pkill -u "$UID" -f '[.]aurora-launchpad-wrapped --gapplication-service' || true
+  fi
+  "$sw/aurora-desktop" refresh --quiet
+  # nixos-rebuild restarts polkit.service on system-path changes, leaving
+  # hyprpolkitagent 0.2.0 unregistered until restarted.
+  systemctl --user restart hyprpolkitagent.service >/dev/null 2>&1 || true
+  systemctl --user start poppyos-polkit-watch.service || echo "Polkit monitoring failed to start. Check Doctor." >&2
   start_hint="The desktop has been refreshed. If something still looks old, log out and back in."
 fi
 
 case $mode in
   test)
-    echo "Applied until the next restart. $start_hint"
-    echo "Once you're happy with it, keep it with: $here/apply.sh switch"
+    echo "Active until restart. The configuration files persist. $start_hint"
     ;;
   switch) echo "Applied, and it's now the default at startup. $start_hint" ;;
   boot) echo "It becomes the default at the next restart." ;;
   build) echo "It builds. Nothing was changed." ;;
 esac
+
+# Aurora treats a remembered refusal as a successful oneshot. A rebuild
+# can therefore finish while the kernel still holds the speakers at its floor.
+if [[ $mode == test || $mode == switch ]] &&
+   ! systemctl is-active --quiet speakerguardd-v2.service &&
+   journalctl -b -u aurora-speaker-upgrade.service -n 10 -o cat --no-pager |
+     grep -F 'refused before for this kernel' >/dev/null; then
+  cat >&2 <<'EOF'
+Speaker protection is inactive. Aurora remembered a failed check and skipped the retry.
+The built-in speakers may be silent. Pause playback before retrying the gated upgrade:
+  sudo env PATH=/run/current-system/sw/bin aurora-speaker-upgrade run
+See docs/HARDWARE.md for verification and troubleshooting.
+EOF
+fi

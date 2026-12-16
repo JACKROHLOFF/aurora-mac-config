@@ -1,16 +1,14 @@
-"""Shared pieces: where settings live, reading and writing them, the theme.
+"""Shared preferences, services and theme for the PoppyOS desktop."""
 
-Every choice lives in one file, ~/aurora-mac-config/nixos/settings.json. It
-only needs the values that differ from defaults.json; anything missing falls
-back to the default. The Settings app, the `aurora-desktop` command and AI
-agents all edit that same file.
-"""
+from . import preferences
 
 import copy
 import json
 import os
 import re
+import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 # Our apps' wrapper preloads gtk4-layer-shell for Aurora's popups. Nothing we
@@ -20,7 +18,9 @@ os.environ.pop("LD_PRELOAD", None)
 
 HOME = Path.home()
 REPO = Path(os.environ.get("AURORA_MAC_CONFIG_DIR", HOME / "aurora-mac-config"))
-SETTINGS_PATH = Path(os.environ.get("AURORA_SETTINGS", REPO / "nixos" / "settings.json"))
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config")) / "aurora"
+SETTINGS_PATH = Path(os.environ.get("AURORA_SETTINGS", CONFIG / "settings.json"))
+LEGACY_SETTINGS = None if "AURORA_SETTINGS" in os.environ else REPO / "nixos" / "settings.json"
 STATE = Path(os.environ.get("XDG_STATE_HOME", HOME / ".local" / "state")) / "aurora"
 DEFAULTS_PATH = Path(__file__).with_name("defaults.json")
 # The PoppyOS logo files (branding.nix).
@@ -94,22 +94,12 @@ def _merge(base, override):
     return out
 
 
-def _read_user():
-    try:
-        with open(SETTINGS_PATH) as f:
-            return json.load(f)
-    except FileNotFoundError:
-        return {}
-    except json.JSONDecodeError as e:
-        # A broken file shouldn't take the desktop down: use the defaults
-        # and say what's wrong.
-        print(f"aurora: {SETTINGS_PATH} isn't valid JSON ({e}); using defaults.")
-        return {}
+def read_preferences():
+    return preferences.read(SETTINGS_PATH, LEGACY_SETTINGS, defaults()["settings"])
 
 
 def load():
-    """All settings: defaults with the owner's choices on top."""
-    return _merge(defaults()["settings"], _read_user())
+    return _merge(defaults()["settings"], read_preferences()[0])
 
 
 def get(settings, dotted):
@@ -120,19 +110,19 @@ def get(settings, dotted):
 
 
 def set_value(dotted, value):
-    """Change one setting in settings.json, keeping everything else as is."""
-    user = _read_user()
-    node = user
-    parts = dotted.split(".")
-    for part in parts[:-1]:
-        node = node.setdefault(part, {})
-    node[parts[-1]] = value
-    SETTINGS_PATH.parent.mkdir(parents=True, exist_ok=True)
-    tmp = SETTINGS_PATH.with_suffix(".json.tmp")
-    with open(tmp, "w") as f:
-        json.dump(user, f, indent=2)
-        f.write("\n")
-    tmp.replace(SETTINGS_PATH)
+    preferences.update(SETTINGS_PATH, LEGACY_SETTINGS, defaults()["settings"], dotted, value)
+
+
+def reset_section(section):
+    preferences.update(SETTINGS_PATH, LEGACY_SETTINGS, defaults()["settings"], section, None, reset=True)
+
+
+def _valid_hex(value, fallback):
+    if isinstance(value, str):
+        v = value.lstrip("#").lower()
+        if re.fullmatch(r"[0-9a-f]{6}", v):
+            return v
+    return fallback
 
 
 def theme(settings=None):
@@ -140,15 +130,14 @@ def theme(settings=None):
     settings = settings or load()
     t = copy.deepcopy(defaults()["theme"])
     c = t["colors"]
-    c["accent"] = settings["appearance"]["accent"].lstrip("#")
+    c["accent"] = _valid_hex(settings["appearance"].get("accent"), defaults()["settings"]["appearance"]["accent"])
     # The owner's own colours (Settings → Appearance → Colours). Each one
     # left empty follows the theme: the outline the accent, the title bar
     # the darker mantle, the rest the base colour.
     own = settings["appearance"].get("colors") or {}
 
     def pick(key, fallback):
-        v = own.get(key)
-        return v.lstrip("#").lower() if isinstance(v, str) and v.strip("#") else fallback
+        return _valid_hex(own.get(key), fallback)
     c["outline"] = pick("outline", c["accent"])
     c["outlineEnd"] = pick("outlineEnd", c["outline"])
     c["titleBar"] = pick("titleBar", c["mantle"])
@@ -240,9 +229,86 @@ def ok(cmd, timeout=20):
         return subprocess.CompletedProcess(cmd, 1, "", str(e))
 
 
-def spawn(cmd):
+_WRAPPER_DROP_VARS = (
+    "LD_PRELOAD",
+    "GI_TYPELIB_PATH",
+    "PYTHONPATH",
+    "GDK_PIXBUF_MODULE_FILE",
+    "GIO_EXTRA_MODULES",
+)
+_WRAPPER_STORE_RE = re.compile(
+    r"^/nix/store/[^/]+-(?:aurora-apps|nwg-dock-hyprland|python3|gobject-introspection|"
+    r"glib|gettext|gtk4|gtk\+3|gsettings-desktop-schemas)-"
+)
+
+
+def clean_env(env=None):
+    """Environment for external apps: strips our Nix/GTK wrapper pollution so
+    launched terminals, browsers and scripts never pin stale store paths."""
+    cleaned = dict(os.environ if env is None else env)
+    for var in _WRAPPER_DROP_VARS:
+        cleaned.pop(var, None)
+    for var in ("PATH", "XDG_DATA_DIRS"):
+        raw = cleaned.get(var)
+        if not raw:
+            continue
+        kept = [p for p in raw.split(":") if p and not _WRAPPER_STORE_RE.match(p)]
+        if kept:
+            cleaned[var] = ":".join(kept)
+        else:
+            cleaned.pop(var, None)
+    return cleaned
+
+
+def launch_context(display=None):
+    """A Gdk/Gio AppLaunchContext with wrapper env vars cleaned for child apps."""
+    from gi.repository import Gdk, Gio
+    disp = display or Gdk.Display.get_default()
+    ctx = disp.get_app_launch_context() if disp is not None else Gio.AppLaunchContext.new()
+    cleaned = clean_env()
+    for var in _WRAPPER_DROP_VARS:
+        ctx.unsetenv(var)
+    for var in ("PATH", "XDG_DATA_DIRS"):
+        if var in cleaned:
+            ctx.setenv(var, cleaned[var])
+        else:
+            ctx.unsetenv(var)
+    return ctx
+
+
+def spawn(cmd, cwd=None):
     """Start a program and forget about it."""
-    subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.Popen(
+        cmd,
+        cwd=cwd,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+        env=clean_env(),
+    )
+
+
+def copy_text(text):
+    """Copy plain text to the Wayland clipboard so it survives window close."""
+    if not os.environ.get("WAYLAND_DISPLAY"):
+        return False
+    wl_copy = shutil.which("wl-copy") or "/run/current-system/sw/bin/wl-copy"
+    try:
+        with tempfile.TemporaryFile() as data:
+            data.write(text.encode("utf-8"))
+            data.seek(0)
+            subprocess.Popen(
+                [wl_copy],
+                stdin=data,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+                env=clean_env(),
+            )
+        return True
+    except OSError:
+        return False
 
 
 def hyprctl_json(what):
@@ -250,6 +316,19 @@ def hyprctl_json(what):
         return json.loads(run(["hyprctl", *what.split(), "-j"]) or "null")
     except json.JSONDecodeError:
         return None
+
+
+def session_locked():
+    """Hyprland 0.57 reports the compositor lock, independent of locker PID."""
+    result = ok(["hyprctl", "-j", "locked"], timeout=0.4)
+    if result.returncode == 0:
+        try:
+            state = json.loads(result.stdout)
+            if isinstance(state, dict) and type(state.get("locked")) is bool:
+                return state["locked"]
+        except (ValueError, TypeError):
+            pass
+    return None
 
 
 def wifi_networks(rescan=False):
@@ -284,6 +363,15 @@ def wifi_level(signal):
     return f"network-wireless-signal-{level}-symbolic"
 
 
+def _is_internal_sink(nid, name):
+    """True for PipeWire internal placeholder sinks (e.g. speakerguardd hold)."""
+    if "speaker protection hold" in name.lower():
+        return True
+    info = run(["wpctl", "inspect", nid], timeout=2)
+    return ('media.class = "Audio/Sink/Internal"' in info
+            or 'node.name = "sgv2.hold.' in info)
+
+
 def wpctl_nodes(kind):
     """Sinks or Sources from `wpctl status`: [(id, name, is_default)].
 
@@ -298,7 +386,10 @@ def wpctl_nodes(kind):
         for line in m.group(1).splitlines():
             n = re.search(r"(\*)?\s+(\d+)\.\s+(.+?)\s+\[vol", line)
             if n:
-                nodes.append((n.group(2), n.group(3).strip(), bool(n.group(1))))
+                nid, name, default = n.group(2), n.group(3).strip(), bool(n.group(1))
+                if kind == "Sinks" and _is_internal_sink(nid, name):
+                    continue
+                nodes.append((nid, name, default))
     media_class = {"Sinks": "Audio/Sink", "Sources": "Audio/Source"}.get(kind)
     f = re.search(r"Filters:\n(.*?)(?:\n\s*[│├└]─|\n\n)", audio, re.S)
     if media_class and f:
@@ -309,6 +400,58 @@ def wpctl_nodes(kind):
                 d = re.search(r'node\.description = "(.*)"', info)
                 nodes.append((n.group(2), d.group(1) if d else n.group(3), bool(n.group(1))))
     return nodes
+
+
+def enrolled_fingerprints(user=None):
+    """Whether `user` has any enrolled Touch ID prints: True, False, or None if unknown."""
+    user = user or os.environ.get("USER") or ""
+    if not user:
+        return None
+    res = ok(["fprintd-list", user], timeout=3)
+    out = res.stdout + "\n" + res.stderr
+    if re.search(r"-\s*#\d+:", out):
+        return True
+    if res.returncode == 0 and "no fingers enrolled" in out.lower():
+        return False
+    return None
+
+
+def fprint_enroll_stages(default=10):
+    """Read the reader's `num-enroll-stages` from fprintd over D-Bus (37 on J616)."""
+    res = ok([
+        "busctl", "--system", "get-property",
+        "net.reactivated.Fprint", "/net/reactivated/Fprint/Device/0",
+        "net.reactivated.Fprint.Device", "num-enroll-stages",
+    ], timeout=3)
+    m = re.search(r"\bi\s+(\d+)\b", res.stdout)
+    if m:
+        stages = int(m.group(1))
+        if stages > 0:
+            return stages
+    return default
+
+
+def classify_fprint_error(output, returncode, cancelled=False):
+    """Turn fprintd / Polkit failure output into a plain-language reason without
+    ever recommending destructive resets."""
+    if cancelled or (returncode is not None and returncode < 0):
+        return ("cancelled", "Cancelled")
+    text = (output or "").lower()
+    if "no agent is available" in text or "no authentication agent" in text:
+        return ("no-agent", "Authentication prompt unavailable. Restart the authentication agent or log out and back in.")
+    if "alreadyinuse" in text or "already claimed" in text:
+        return ("busy", "Touch ID sensor is busy (another prompt or lock screen is using it). Try again in a moment.")
+    if "nosuchdevice" in text or "no devices available" in text or "list_devices failed" in text:
+        return ("unavailable", "Touch ID sensor is unavailable right now.")
+    if "enroll-data-full" in text or "data_full" in text or "no space" in text or "storage is full" in text:
+        return ("full", "Touch ID storage is full. No existing prints were removed.")
+    if "enroll-duplicate" in text:
+        return ("duplicate", "That finger is already saved.")
+    if "notauthorized" in text or "permissiondenied" in text or "authorization denied" in text or "not authorized" in text:
+        return ("denied", "Permission denied. Authentication is required to change fingerprints.")
+    if "noenrolledprints" in text or "no fingerprints enrolled" in text:
+        return ("no-prints", "No fingerprints are saved yet.")
+    return ("failed", "Couldn't complete Touch ID operation.")
 
 
 def display_report(monitors):
@@ -349,7 +492,7 @@ def notification_state():
 
 
 # Which parts of the desktop each group of settings touches, so a change
-# only restarts what it has to. "system" means it needs ./apply.sh.
+# only restarts what it has to. "system" applies the authorized charge limit only.
 PARTS_FOR = {
     "display": ["hyprland"],
     "input": ["hyprland"],

@@ -5,6 +5,7 @@ so they look like one system. Nothing here starts or stops anything; see
 desktop.py for that.
 """
 
+import colorsys
 import html
 import json
 import os
@@ -12,7 +13,7 @@ import re
 import shutil
 import subprocess
 
-from . import core
+from . import core, preferences
 
 # Nerd Font icons.
 ICON = {
@@ -60,10 +61,7 @@ def _bar_names():
 
 
 def _write(path, text):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text)
-    tmp.replace(path)
+    preferences.atomic_write(path, text)
 
 
 def _lua(value, indent=0):
@@ -117,6 +115,9 @@ def _external_monitors(s):
 
 
 def hyprland(s, t):
+    from . import display_preview
+    if preview := display_preview.current():
+        s = dict(s, display=preview["display"])
     c = t["colors"]
     gaps_in, gaps_out = _gaps(s, t)
     data = {
@@ -529,9 +530,12 @@ def lock_screen(s, t):
     name = html.escape(lock_name(s)).replace("#", "##")
     motion = "true" if s["motion"]["enabled"] else "false"
     background = f"path = {path}" if path else f"color = rgb({t['colors']['base']})"
+    # Skip fingerprint prompting when no print is enrolled so hyprlock doesn't
+    # claim and hold the reader unnecessarily; keep password entry always on.
+    fprint_on = "true" if core.enrolled_fingerprints() is True else "false"
     _write(core.STATE / "hyprlock.conf", f"""# Written by aurora-desktop. Edit settings.json instead.
 general {{
-    hide_cursor = true
+    hide_cursor = false
     ignore_empty_input = true
 }}
 
@@ -541,7 +545,7 @@ auth {{
         enabled = true
     }}
     fingerprint {{
-        enabled = true
+        enabled = {fprint_on}
         ready_message =
         present_message =
     }}
@@ -640,13 +644,39 @@ selection-radius={t['radius'] - sp['xs']}
 """)
 
 
+def nearest_gnome_accent(hexv):
+    """Map an RGB hex accent to the nearest libadwaita accent.
+
+    Built-in palette presets map directly to their matching GNOME accent name;
+    arbitrary custom colours match by hue (low-saturation -> slate) so warm
+    pastels like #fab387 map to orange rather than pink.
+    """
+    hexv = core._valid_hex(hexv, "7aa2f7")
+    preset_map = {v.lstrip("#").lower(): ("slate" if k == "Graphite" else k.lower())
+                  for k, v in core.defaults().get("accents", {}).items()}
+    if hexv in preset_map and preset_map[hexv] in GNOME_ACCENTS:
+        return preset_map[hexv]
+    r, g, b = (int(hexv[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
+    h, s, v = colorsys.rgb_to_hsv(r, g, b)
+    if s < 0.18:
+        return "slate"
+
+    def score(name):
+        nr, ng, nb = (x / 255.0 for x in GNOME_ACCENTS[name])
+        nh, ns, nv = colorsys.rgb_to_hsv(nr, ng, nb)
+        if name == "slate":
+            return 10.0  # only chosen when saturation is low above
+        dh = min(abs(h - nh), 1.0 - abs(h - nh))
+        return (dh * 6.0) ** 2 + (s - ns) ** 2 * 0.25 + (v - nv) ** 2 * 0.1
+
+    return min(GNOME_ACCENTS, key=score)
+
+
 def gtk_accent(s, t):
     """Give GTK 4 apps (Files, Settings) the nearest built-in accent colour."""
     if not shutil.which("dconf"):
         return
-    hexv = t["colors"]["accent"]
-    rgb = tuple(int(hexv[i:i + 2], 16) for i in (0, 2, 4))
-    name = min(GNOME_ACCENTS, key=lambda n: sum((a - b) ** 2 for a, b in zip(GNOME_ACCENTS[n], rgb)))
+    name = nearest_gnome_accent(t["colors"]["accent"])
     subprocess.run(["dconf", "write", "/org/gnome/desktop/interface/accent-color", f"'{name}'"],
                    check=False, stderr=subprocess.DEVNULL)
     # Written here too because a value saved earlier in the user's own dconf

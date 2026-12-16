@@ -53,11 +53,11 @@
 
 stdenv.mkDerivation rec {
   pname = "claude-desktop";
-  version = "19.9903.1";
+  version = "19.28495.1";
 
   src = fetchurl {
     url = "https://downloads.claude.ai/claude-desktop/apt/stable/pool/main/c/claude-desktop/claude-desktop_${version}_arm64.deb";
-    hash = "sha256:7bf6ae490c122f41d1ee5a7af7d4c035e87c44eebe346baab8e19bc2153194c0";
+    hash = "sha256:a86f623df99609d518b9bb9faa5b306c3af6e7f6aaf6708650a7d3ce5b52224b";
   };
 
   nativeBuildInputs = [ dpkg autoPatchelfHook makeWrapper wrapGAppsHook3 ];

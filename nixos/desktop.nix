@@ -60,6 +60,13 @@ in
   environment.etc."xdg/hypr/hyprland.lua".text = hyprlandHeader + builtins.readFile ./hyprland.lua;
 
   environment.systemPackages = with pkgs; [
+    seahorse
+    age # offline recovery of the encrypted keyring archive
+    (writeShellApplication {
+      name = "poppyos-keyring-backup";
+      runtimeInputs = [ age gnutar coreutils ];
+      text = builtins.readFile ./keyring-backup.sh;
+    })
     aurora-apps # aurora-desktop, Settings, Launchpad, Control Center
     # Web browser (the default). It keeps passwords and sign-ins in the
     # keyring, so they're encrypted with your login password.
@@ -149,6 +156,10 @@ in
   programs.dconf.enable = true;
   programs.dconf.profiles.user.databases = [
     {
+      # Celluloid embeds libmpv and ignores mpv.conf by default. Prefer
+      # Apple's decoder for supported streams, with software fallback.
+      settings."io/github/celluloid-player/celluloid".mpv-options = "--hwdec=vaapi";
+
       settings."org/gnome/desktop/interface" = {
         color-scheme = "prefer-dark";
         gtk-theme = "adw-gtk3-dark";
@@ -186,10 +197,6 @@ in
   # and it's only used when picked.
   services.pipewire.extraConfig.pipewire."92-aurora-stereo" =
     builtins.fromJSON (builtins.readFile ./aurora-stereo.json);
-  security.pam.services.swaylock = { };
-  # The lock screen asks fprintd for Touch ID itself, beside the password
-  # field; a fingerprint step in its password check would make typing wait.
-  security.pam.services.hyprlock.fprintAuth = false;
 
   # A password keyring, so apps (Claude, Chrome, VS Code…) stay signed in.
   # It opens with your login password when you log in.
@@ -263,7 +270,7 @@ in
   # Start Hyprland after you log in on the first text screen. If it ever
   # fails, you land back at the text screen; the other text screens
   # (Ctrl+Alt+F2 and up) never start it. To stay at text: touch ~/.no-desktop
-  environment.loginShellInit = ''
+  environment.loginShellInit = lib.mkIf (!config.services.greetd.enable) ''
     if [ -z "''${WAYLAND_DISPLAY:-}" ] && [ "''${XDG_VTNR:-}" = 1 ] \
       && [ ! -e "$HOME/.no-desktop" ] && command -v start-hyprland >/dev/null 2>&1; then
       start-hyprland

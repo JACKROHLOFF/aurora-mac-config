@@ -3,8 +3,7 @@
 Choices that last (Dock, Menu Bar, Appearance, Trackpad...) go into
 settings.json and apply right away through `aurora-desktop refresh`. Things
 that change all the time (Wi-Fi, Bluetooth, volume, brightness) talk straight
-to the services that run them. When the window closes, changes to
-settings.json are committed to git so they can be undone.
+to the services that run them. Preferences are private to this account.
 
     aurora-settings [--page wifi|bluetooth|sound|displays|desktop|menubar|datetime|
                      appearance|motion|input|lock|notifications|battery|touchid|about]
@@ -14,14 +13,13 @@ Everything happens inside this window: no page sends you to another app.
 
 import os
 import re
-import shlex
 import subprocess
 import sys
 import threading
 from pathlib import Path
 
 from . import ui  # noqa: F401  (sets up GTK)
-from . import core, generate  # noqa: E402
+from . import battery, core, display_preview, generate  # noqa: E402
 
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
@@ -76,12 +74,13 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.app = app
         self.s = core.load()
         self.pending_parts = set()
-        self.changed = []
         self.refresh_source = 0
         self.built = {}
+        self._applying_limit = False
+        self._fprint_busy = False
 
         self.toasts = Adw.ToastOverlay()
-        self.banner = Adw.Banner(title="The battery limit needs your password to take effect.",
+        self.banner = Adw.Banner(title="Apply the selected battery limit?",
                                  button_label="Apply…", revealed=False)
         self.banner.connect("button-clicked", lambda *_: self.apply_system())
 
@@ -151,17 +150,26 @@ class SettingsWindow(Adw.ApplicationWindow):
     # -- settings.json bindings -------------------------------------------------------
 
     def change(self, key, value, label=None):
+        if key == battery.KEY:
+            self.pending_limit = value
+            self.banner.set_title("Apply the selected battery limit?")
+            self.banner.set_revealed(True)
+            return
         try:
             if core.get(self.s, key) == value:
                 return
         except (KeyError, TypeError):
             pass  # a new entry, such as a newly connected display
-        core.set_value(key, value)
+        if key.startswith("display."):
+            self.preview_display(key, value)
+            return
+        try:
+            core.set_value(key, value)
+        except (ValueError, OSError):
+            self.toast("Could not save that setting. The previous value is still active.")
+            return
         self.s = core.load()
-        self.changed.append(label or key)
         parts = core.parts_for(key)
-        if "system" in parts:
-            self.banner.set_revealed(True)
         self.pending_parts.update(p for p in parts if p != "system")
         if self.refresh_source:
             GLib.source_remove(self.refresh_source)
@@ -619,6 +627,44 @@ class SettingsWindow(Adw.ApplicationWindow):
 
     # -- Displays -------------------------------------------------------------------
 
+    def preview_display(self, key, value):
+        try:
+            token = display_preview.begin(key, value)
+        except (OSError, KeyError, ValueError, subprocess.SubprocessError):
+            self.toast("Display preview failed. The saved layout was kept.")
+            self._rebuild_page("displays")
+            return
+        dialog = Adw.AlertDialog(heading="Keep these display settings?")
+        dialog.add_response("revert", "Revert")
+        dialog.add_response("keep", "Keep Changes")
+        dialog.set_close_response("revert")
+        dialog.set_default_response("revert")
+        seconds = display_preview.TIMEOUT
+
+        def tick():
+            nonlocal seconds
+            if seconds <= 0 or not display_preview.current():
+                dialog.close()
+                return False
+            dialog.set_body(f"The previous layout returns in {seconds} seconds.")
+            seconds -= 1
+            return True
+
+        def answer(_dialog, response):
+            if GLib.MainContext.default().find_source_by_id(timer):
+                GLib.source_remove(timer)
+            try:
+                display_preview.finish(token, response == "keep")
+            except (ValueError, OSError):
+                self.toast("Could not save the display change.")
+            self.s = core.load()
+            self._rebuild_page("displays")
+
+        timer = GLib.timeout_add(1000, tick)
+        dialog.connect("response", answer)
+        dialog.present(self)
+        tick()
+
     def page_displays(self, page):
         monitors = core.hyprctl_json("monitors all") or []
         g = self.group(page, "Built-in Display", core.display_report(monitors))
@@ -651,7 +697,7 @@ class SettingsWindow(Adw.ApplicationWindow):
 
             places = [("Right of the Mac", "right"), ("Left of the Mac", "left"),
                       ("Above the Mac", "above"), ("Below the Mac", "below")]
-            self._combo(g, "Position", places, saved.get("place", "right"), lambda v: set_field("place", v))
+            self._combo(g, "Position", places, saved.get("place", "right"), lambda v, set_field=set_field: set_field("place", v))
             modes = []
             for mode in m.get("availableModes", []):
                 res, _, hz = mode.partition("@")
@@ -659,12 +705,12 @@ class SettingsWindow(Adw.ApplicationWindow):
                 if label not in [x[0] for x in modes]:
                     modes.append((label, mode.replace("Hz", "")))
             self._combo(g, "Resolution", [("Best for this screen", "preferred")] + modes,
-                        saved.get("mode", "preferred"), lambda v: set_field("mode", v))
+                        saved.get("mode", "preferred"), lambda v, set_field=set_field: set_field("mode", v))
             self._combo(g, "Size of text and windows",
                         [("Automatic", "auto"), ("1×", 1), ("1.25×", 1.25), ("1.5×", 1.5), ("2×", 2)],
-                        saved.get("scale", "auto"), lambda v: set_field("scale", v))
+                        saved.get("scale", "auto"), lambda v, set_field=set_field: set_field("scale", v))
             mirror = Adw.SwitchRow(title="Mirror the built-in display", active=bool(saved.get("mirror")))
-            mirror.connect("notify::active", lambda r, _p: set_field("mirror", r.get_active()))
+            mirror.connect("notify::active", lambda r, _p, set_field=set_field: set_field("mirror", r.get_active()))
             g.add(mirror)
 
     def _combo(self, group, title, options, current, on_change):
@@ -807,11 +853,11 @@ class SettingsWindow(Adw.ApplicationWindow):
             self.change(key, hexv, title)
             auto.set_sensitive(True)
 
-        def automatic(_b):
+        def reset_auto(_b):
             self.change(key, None, f"{title}: automatic")
             show()
         button.connect("notify::rgba", picked)
-        auto.connect("clicked", automatic)
+        auto.connect("clicked", reset_auto)
         show()
         if automatic:
             row.add_suffix(auto)
@@ -955,15 +1001,94 @@ class SettingsWindow(Adw.ApplicationWindow):
                 value = f"{watts:.1f} watts"
             if value != "—":
                 g.add(Adw.ActionRow(title=title, subtitle=value.replace("-", " ")))
+        self.power_profiles(g)
         h = self.group(page, "Battery Health", "Stopping at 80% keeps the battery healthy when the Mac is usually plugged in.")
-        self.choice(h, "Charge limit", "battery.chargeLimitPercent", [("No limit", None), ("80%", 80)],
-                    subtitle="Takes effect after Apply (asks for your password)")
+        limit = self.pending_limit = self.s["battery"]["chargeLimitPercent"]
+        options = [("No limit", None), ("80%", 80)]
+        if limit not in (None, 80):
+            options.append((f"Unsupported ({limit}%)", limit))
+        self.limit_row = self.choice(h, "Charge limit", battery.KEY, options,
+                                     subtitle="UPower resumes below 75% and stops at 80% when enabled.")
+        self.limit_row.set_sensitive(not self._applying_limit)
+        if not battery.matches(battery.thresholds(), limit):
+            self.banner.set_title("Charge limit unverified. Choose 80% or No limit and apply.")
+            self.banner.set_revealed(True)
+
+    def power_profiles(self, group):
+        # Read the daemon's actual choices. Performance is hardware dependent.
+        name = "org.freedesktop.UPower.PowerProfiles"
+        row = Adw.ComboRow(title="Power mode", sensitive=False)
+        group.add(row)
+        try:
+            proxy = Gio.DBusProxy.new_for_bus_sync(
+                Gio.BusType.SYSTEM, Gio.DBusProxyFlags.NONE, None, name,
+                "/org/freedesktop/UPower/PowerProfiles", name, None)
+        except GLib.Error:
+            row.set_subtitle("Power profiles unavailable")
+            return
+
+        labels = {"power-saver": "Power Saver", "balanced": "Balanced", "performance": "Performance"}
+        choices = []
+        pending = False
+
+        def refresh(*_):
+            profiles = proxy.get_cached_property("Profiles")
+            active = proxy.get_cached_property("ActiveProfile")
+            values = [p["Profile"] for p in profiles.unpack()] if profiles else []
+            available = bool(active and active.unpack() in values)
+            with row.handler_block(handler):
+                if values != choices:
+                    choices[:] = values
+                    row.set_model(Gtk.StringList.new([labels.get(v, v) for v in choices]))
+                row.set_selected(values.index(active.unpack()) if available else Gtk.INVALID_LIST_POSITION)
+                row.set_subtitle("" if available else "Power profiles unavailable")
+                row.set_sensitive(available and not pending)
+
+        def changed(*_):
+            nonlocal pending
+            index = row.get_selected()
+            if pending or index >= len(choices):
+                return
+            value = choices[index]
+            pending = True
+            row.set_sensitive(False)
+
+            def done(result):
+                nonlocal pending
+                pending = False
+                refresh()
+                if result.returncode:
+                    self.toast("Couldn’t change power mode")
+
+            in_background(lambda: ok(["powerprofilesctl", "set", value]), done)
+
+        handler = row.connect("notify::selected", changed)
+        proxy.connect("g-properties-changed", refresh)
+        refresh()
 
     def apply_system(self):
-        script = core.REPO / "apply.sh"
-        spawn(["foot", "--app-id=aurora-apply", "-e", "sh", "-c",
-               f"{shlex.quote(str(script))} switch; echo; read -p 'Press Enter to close this window.' _"])
-        self.banner.set_revealed(False)
+        if self._applying_limit:
+            return
+        limit = self.pending_limit
+        self._applying_limit = True
+        self.limit_row.set_sensitive(False)
+        self.banner.set_title("Applying battery limit…")
+        self.banner.set_sensitive(False)
+
+        def done(error):
+            self._applying_limit = False
+            self.limit_row.set_sensitive(True)
+            self.banner.set_sensitive(True)
+            if error:
+                self.banner.set_title(error)
+            elif self.pending_limit != limit:
+                self.banner.set_title("Apply the new battery charge limit?")
+            else:
+                self.s = core.load()
+                self.banner.set_revealed(False)
+                self.toast("Battery limit verified.")
+
+        in_background(lambda: battery.apply_limit(limit), done)
 
     # -- Touch ID -----------------------------------------------------------------------
 
@@ -998,15 +1123,26 @@ class SettingsWindow(Adw.ApplicationWindow):
 
     def _test_finger(self, user):
         """Touch the sensor once and hear whether the finger is recognised."""
+        if self._fprint_busy:
+            self.toast("A Touch ID action is already in progress")
+            return
         try:
             proc = subprocess.Popen(["fprintd-verify", user], stdout=subprocess.PIPE,
                                     stderr=subprocess.STDOUT, text=True)
         except OSError:
             self.toast("Touch ID isn't available right now")
             return
+        self._fprint_busy = True
+        cancelled = {"yes": False}
         dialog = Adw.AlertDialog(heading="Test Touch ID", body="Touch the sensor with a saved finger.")
         dialog.add_response("cancel", "Cancel")
-        dialog.connect("response", lambda *_: proc.poll() is None and proc.terminate())
+
+        def on_response(*_):
+            cancelled["yes"] = True
+            if proc.poll() is None:
+                proc.terminate()
+
+        dialog.connect("response", on_response)
         dialog.present(self)
 
         def work():
@@ -1016,15 +1152,17 @@ class SettingsWindow(Adw.ApplicationWindow):
                 proc.kill()
                 proc.communicate()
                 return "No finger touched the sensor"
-            if proc.returncode < 0:
+            if cancelled["yes"] or proc.returncode < 0:
                 return None  # cancelled
             if "verify-match" in out:
                 return "Touch ID recognised your finger"
             if "verify-no-match" in out:
                 return "That finger wasn't recognised"
-            return "Touch ID couldn't check your finger"
+            _kind, msg = core.classify_fprint_error(out, proc.returncode, cancelled["yes"])
+            return msg
 
         def finished(message):
+            self._fprint_busy = False
             dialog.close()
             if message:
                 self.toast(message)
@@ -1032,15 +1170,27 @@ class SettingsWindow(Adw.ApplicationWindow):
 
     def _enroll(self, user, page):
         """Add a fingerprint, showing fprintd-enroll's progress in a dialog."""
-        dialog = Adw.AlertDialog(heading="Add a Fingerprint", body="Touch the Touch ID sensor.")
+        if self._fprint_busy:
+            self.toast("A Touch ID action is already in progress")
+            return
+        self._fprint_busy = True
+        cancelled = {"yes": False}
+        proc_box = {"proc": None}
+        dialog = Adw.AlertDialog(heading="Add a Fingerprint",
+                                 body="Confirm with your password if asked, then touch the Touch ID sensor.")
         bar = Gtk.ProgressBar(margin_top=8)
         dialog.set_extra_child(bar)
         dialog.add_response("cancel", "Cancel")
-        proc = subprocess.Popen(["fprintd-enroll", user], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                text=True, bufsize=1)
-        dialog.connect("response", lambda _d, r: proc.poll() is None and proc.terminate())
+
+        def on_response(*_):
+            cancelled["yes"] = True
+            p = proc_box["proc"]
+            if p is not None and p.poll() is None:
+                p.terminate()
+
+        dialog.connect("response", on_response)
         dialog.present(self)
-        stages = {"n": 0}
+        stages = {"n": 0, "total": 10}
 
         def update(text, fraction=None):
             dialog.set_body(text)
@@ -1049,24 +1199,79 @@ class SettingsWindow(Adw.ApplicationWindow):
             return False
 
         def work():
+            # Request interactive Polkit authorization first so stale-agent or
+            # cancellation states surface cleanly before claiming the sensor.
+            try:
+                auth_proc = subprocess.Popen([
+                    "pkcheck", "--allow-user-interaction",
+                    "--action-id", "net.reactivated.fprint.device.enroll",
+                    "--process", str(os.getpid()),
+                ], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            except OSError:
+                auth_proc = None
+            if auth_proc is not None:
+                proc_box["proc"] = auth_proc
+                if cancelled["yes"] and auth_proc.poll() is None:
+                    auth_proc.terminate()
+                try:
+                    auth_out, _ = auth_proc.communicate(timeout=120)
+                except subprocess.TimeoutExpired:
+                    auth_proc.kill()
+                    auth_proc.communicate()
+                    return (False, "denied", "Authentication timed out.")
+                if cancelled["yes"]:
+                    return (False, "cancelled", "")
+                if auth_proc.returncode != 0:
+                    kind, msg = core.classify_fprint_error(auth_out, auth_proc.returncode, cancelled["yes"])
+                    return (False, kind, msg)
+
+            stages["total"] = core.fprint_enroll_stages(default=10)
+            GLib.idle_add(update, "Rest your finger on the Touch ID sensor.", 0.0)
+            try:
+                proc = subprocess.Popen(["fprintd-enroll", user], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                        text=True, bufsize=1)
+            except OSError as e:
+                return (False, "unavailable", f"Touch ID sensor is unavailable ({e.strerror}).")
+            proc_box["proc"] = proc
+            if cancelled["yes"] and proc.poll() is None:
+                proc.terminate()
+
             done_ok = False
+            lines = []
             for line in proc.stdout:
+                lines.append(line)
                 if "enroll-stage-passed" in line:
                     stages["n"] += 1
-                    GLib.idle_add(update, f"Lift your finger and touch again ({stages['n']} so far).",
-                                  min(0.95, stages["n"] / 10))
+                    total = max(stages["total"], stages["n"])
+                    GLib.idle_add(
+                        update,
+                        f"Lift your finger and touch again ({stages['n']} of {total}).",
+                        min(0.95, stages["n"] / total),
+                    )
                 elif "enroll-retry-scan" in line or "enroll-swipe-too-short" in line or "enroll-finger-not-centered" in line:
                     GLib.idle_add(update, "Try again: rest your finger flat on the sensor.")
                 elif "enroll-completed" in line:
                     done_ok = True
+                    GLib.idle_add(update, "Fingerprint saved.", 1.0)
                 elif "enroll-duplicate" in line:
                     GLib.idle_add(update, "That finger is already saved.")
-            proc.wait()
-            return done_ok
+                elif "enroll-data-full" in line:
+                    GLib.idle_add(update, "Touch ID storage is full.")
+            rc = proc.wait()
+            if done_ok:
+                return (True, "ok", "Fingerprint added")
+            kind, msg = core.classify_fprint_error("".join(lines), rc, cancelled["yes"])
+            return (False, kind, msg)
 
-        def finished(done_ok):
+        def finished(result):
+            self._fprint_busy = False
+            done_ok, kind, msg = result
             dialog.close()
-            self.toast("Fingerprint added" if done_ok else "No fingerprint added")
+            if done_ok:
+                spawn(["/run/current-system/sw/bin/aurora-desktop", "generate", "idle"])
+                self.toast("Fingerprint added")
+            elif kind != "cancelled":
+                self.toast(msg or "No fingerprint added")
             self._rebuild_page("touchid")
         in_background(work, finished)
 
@@ -1079,14 +1284,32 @@ class SettingsWindow(Adw.ApplicationWindow):
             self.stack.set_visible_child_name(pid)
 
     def _remove_fingers(self, user):
+        if self._fprint_busy:
+            self.toast("A Touch ID action is already in progress")
+            return
         dialog = Adw.AlertDialog(heading="Remove all fingerprints?", body="You'll use your password until you add one again.")
         dialog.add_response("cancel", "Cancel")
         dialog.add_response("remove", "Remove")
         dialog.set_response_appearance("remove", Adw.ResponseAppearance.DESTRUCTIVE)
-        dialog.connect("response", lambda _d, r: r == "remove" and in_background(
-            lambda: ok(["fprintd-delete", user]),
-            lambda res: (self.toast("Couldn't remove your fingerprints" if res.returncode else "Fingerprints removed"),
-                         self._rebuild_page("touchid"))))
+
+        def answer(_d, r):
+            if r != "remove":
+                return
+            self._fprint_busy = True
+
+            def done(res):
+                self._fprint_busy = False
+                if res.returncode == 0:
+                    spawn(["/run/current-system/sw/bin/aurora-desktop", "generate", "idle"])
+                    self.toast("Fingerprints removed")
+                else:
+                    _kind, msg = core.classify_fprint_error(res.stdout + "\n" + res.stderr, res.returncode)
+                    self.toast(msg or "Couldn't remove your fingerprints")
+                self._rebuild_page("touchid")
+
+            in_background(lambda: ok(["fprintd-delete", user]), done)
+
+        dialog.connect("response", answer)
         dialog.present(self)
 
     # -- About ---------------------------------------------------------------------------
@@ -1113,7 +1336,8 @@ class SettingsWindow(Adw.ApplicationWindow):
         g = self.group(page)
         model = Path("/proc/device-tree/model")
         mem = int(re.search(r"MemTotal:\s+(\d+)", Path("/proc/meminfo").read_text()).group(1)) // (1024 * 1024)
-        df = run(["df", "-h", "--output=size,avail", "/"]).splitlines()[-1].split()
+        df_lines = run(["df", "-h", "--output=size,avail", "/"]).splitlines()
+        df = df_lines[-1].split() if df_lines else []
         rows = [
             ("Model", model.read_text().strip("\x00 \n") if model.exists() else "MacBook Pro"),
             ("Chip", "Apple M4 Pro"),
@@ -1134,13 +1358,10 @@ class SettingsWindow(Adw.ApplicationWindow):
     # -- closing --------------------------------------------------------------------
 
     def _on_close(self, *_):
+        if self._applying_limit:
+            self.toast("Waiting for battery verification…")
+            return True
         self._refresh_now()
-        if self.changed and (core.REPO / ".git").exists():
-            names = list(dict.fromkeys(self.changed))
-            msg = "Settings: " + ", ".join(names[:6]) + ("…" if len(names) > 6 else "")
-            rel = os.path.relpath(core.SETTINGS_PATH, core.REPO)
-            ok(["git", "-C", str(core.REPO), "add", rel])
-            ok(["git", "-C", str(core.REPO), "commit", "-q", "-m", msg, "--", rel])
         return False
 
 

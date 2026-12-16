@@ -9,11 +9,14 @@ description = "Settings, App Library, Control Center and aurora-desktop for auro
 requires-python = ">=3.11"
 
 [project.scripts]
+poppyos-login-check = "aurora.login:main"
 aurora-desktop = "aurora.desktop:main"
+aurora-battery-bench = "aurora.battery:main"
 aurora-settings = "aurora.settings:main"
 aurora-launchpad = "aurora.launchpad:main"
 aurora-icons = "aurora.icons:main"
 aurora-controlcenter = "aurora.controlcenter:main"
+aurora-volume = "aurora.volume:main"
 
 [tool.setuptools]
 packages = ["aurora"]

@@ -255,7 +255,8 @@ def dock_launcher():
     m = next((m for m in core.hyprctl_json("monitors") or [] if m.get("focused")), None)
     if not m:
         return (800, 900), "bottom-center"
-    sw, sh = round(m["width"] / m["scale"]), round(m["height"] / m["scale"])
+    w_px, h_px = (m["height"], m["width"]) if m.get("transform", 0) % 2 else (m["width"], m["height"])
+    sw, sh = round(w_px / m["scale"]), round(h_px / m["scale"])
     gap = t["space"]["xs"]
     dock = None
     layers = core.hyprctl_json("layers") or {}

@@ -4,7 +4,7 @@ Built in version 2: `nixos/aurora-apps/aurora/settings.py` (Python, GTK 4, libad
 
 ## The one rule
 
-Every lasting choice lives in `nixos/settings.json` (defaults in `aurora-apps/aurora/defaults.json`). Settings, `aurora-desktop set`, and AI agents all edit that file, so they never conflict. Changes apply right away through `aurora-desktop refresh`. Only the battery charge limit needs `./apply.sh` (Settings shows an Apply button for it).
+Settings and the CLI use `~/.config/aurora/settings.json`. The first edit imports existing choices from `nixos/settings.json`. Use `aurora-desktop set` for serialized and validated edits, or `aurora-desktop reset SECTION` to restore one section. Battery Apply calls UPower and saves only after verifying its enabled state and both controller thresholds. Display changes from Settings have a 15-second preview before saving.
 
 Things that change all the time stay out of `settings.json`; Settings talks to the services that run them:
 
@@ -19,7 +19,7 @@ Things that change all the time stay out of `settings.json`; Settings talks to t
 | Time zone | `timedatectl` (set automatically by `automatic-timezoned`) |
 | Battery details | `upower` |
 | Touch ID | `fprintd-list`, `fprintd-enroll`, `fprintd-delete` |
-| Do Not Disturb | `swaync-client` |
+| Do Not Disturb | `aurora-desktop switch dnd` |
 
 ## Pages
 
@@ -31,4 +31,3 @@ Settings never sends you to another app: the old helpers (Network Connections, B
 
 - Edit the Dock's pinned apps by dragging.
 - A light appearance (a second palette in `defaults.json`).
-- Power modes, once Aurora exposes them.
