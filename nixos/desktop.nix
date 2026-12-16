@@ -190,10 +190,6 @@ in
   # and it's only used when picked.
   services.pipewire.extraConfig.pipewire."92-aurora-stereo" =
     builtins.fromJSON (builtins.readFile ./aurora-stereo.json);
-  security.pam.services.swaylock = { };
-  # The lock screen asks fprintd for Touch ID itself, beside the password
-  # field; a fingerprint step in its password check would make typing wait.
-  security.pam.services.hyprlock.fprintAuth = false;
 
   # A password keyring, so apps (Claude, Chrome, VS Code…) stay signed in.
   # It opens with your login password when you log in.

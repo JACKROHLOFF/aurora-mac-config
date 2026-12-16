@@ -9,6 +9,31 @@ def read(path):
     return Path(path).read_text().strip()
 
 
+LIMIT = Path("/sys/class/power_supply/macsmc-battery/charge_control_end_threshold")
+
+
+def read_limit():
+    try:
+        return int(LIMIT.read_text())
+    except (ValueError, OSError):
+        return None
+
+
+def apply_limit(limit):
+    # The UI and CLI share this path. No shell, repository or rebuild involved.
+    from . import core
+    value = 100 if limit is None else limit
+    if type(value) is not int or not 50 <= value <= 100:
+        return "Choose a whole number between 50 and 100."
+    result = core.ok(["/run/current-system/sw/bin/systemctl", "start",
+                      f"poppyos-charge@{value}.service"], timeout=120)
+    if result.returncode:
+        return "Could not apply the limit. Check authorization and try again."
+    if read_limit() != value:
+        return "The battery did not report the requested limit."
+    return None
+
+
 def energy():
     battery = "/sys/class/power_supply/macsmc-battery/"
     if read(battery + "status") != "Discharging" or read("/sys/class/power_supply/macsmc-ac/online") != "0":

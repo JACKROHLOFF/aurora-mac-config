@@ -338,6 +338,19 @@ def hyprctl_json(what):
         return None
 
 
+def session_locked():
+    """Hyprland 0.57 reports the compositor lock, independent of locker PID."""
+    result = ok(["hyprctl", "-j", "locked"], timeout=0.4)
+    if result.returncode == 0:
+        try:
+            state = json.loads(result.stdout)
+            if isinstance(state, dict) and type(state.get("locked")) is bool:
+                return state["locked"]
+        except (ValueError, TypeError):
+            pass
+    return None
+
+
 def wifi_networks(rescan=False):
     """Networks in range, the connected one first: [(ssid, {inuse, signal, security})]."""
     out = run(["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list",

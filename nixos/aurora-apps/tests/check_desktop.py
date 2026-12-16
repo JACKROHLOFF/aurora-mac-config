@@ -170,6 +170,7 @@ class LockReadinessTests(unittest.TestCase):
             with (
                 patch.object(core, "STATE", state),
                 patch.object(core, "enrolled_fingerprints", return_value=False),
+                patch.object(core, "session_locked", return_value=True),
                 patch.object(desktop.subprocess, "run", side_effect=fake_run),
                 patch.object(desktop.subprocess, "Popen", side_effect=fake_popen),
             ):
@@ -200,6 +201,7 @@ class LockReadinessTests(unittest.TestCase):
             with (
                 patch.object(core, "STATE", state),
                 patch.object(core, "enrolled_fingerprints", return_value=False),
+                patch.object(core, "session_locked", return_value=True),
                 patch.object(desktop.subprocess, "run", side_effect=fake_run),
                 patch.object(desktop.subprocess, "Popen", return_value=CrashingProc()),
             ):
@@ -216,11 +218,30 @@ class LockReadinessTests(unittest.TestCase):
             with (
                 patch.object(core, "STATE", state),
                 patch.object(core, "enrolled_fingerprints", return_value=False),
+                patch.object(core, "session_locked", return_value=True),
                 patch.object(desktop.subprocess, "run", side_effect=fake_run),
                 patch.object(desktop.subprocess, "Popen", side_effect=FileNotFoundError("no hyprlock")),
             ):
                 with self.assertRaises(SystemExit):
                     desktop.lock(timeout=0.2)
+
+    def test_pid_does_not_prove_lock(self):
+        with tempfile.TemporaryDirectory() as tmp, (
+            patch.object(core, "STATE", Path(tmp))
+        ), patch.object(core, "session_locked", return_value=False), patch.object(
+                desktop.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)):
+            with self.assertRaises(SystemExit):
+                desktop.lock(timeout=0.01)
+
+    def test_sleep_requires_confirmed_lock(self):
+        with patch.object(desktop, "lock"), patch.object(desktop.subprocess, "run") as run:
+            for state in (None, False):
+                with patch.object(core, "session_locked", return_value=state), self.assertRaises(SystemExit):
+                    desktop.power("sleep")
+            run.assert_not_called()
+            with patch.object(core, "session_locked", return_value=True):
+                desktop.power("sleep")
+            run.assert_called_once_with(["systemctl", "suspend"], check=True)
 
     def test_rotated_monitor_dimensions(self):
         monitors = [{"id": 1, "x": 0, "y": 0, "width": 3840, "height": 2160, "scale": 2, "transform": 1, "reserved": [0, 37, 0, 0]}]

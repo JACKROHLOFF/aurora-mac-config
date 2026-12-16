@@ -14,14 +14,13 @@ Everything happens inside this window: no page sends you to another app.
 
 import os
 import re
-import shlex
 import subprocess
 import sys
 import threading
 from pathlib import Path
 
 from . import ui  # noqa: F401  (sets up GTK)
-from . import core, generate  # noqa: E402
+from . import battery, core, generate  # noqa: E402
 
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
@@ -79,6 +78,7 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.changed = []
         self.refresh_source = 0
         self.built = {}
+        self._applying_limit = False
         self._fprint_busy = False
 
         self.toasts = Adw.ToastOverlay()
@@ -162,6 +162,7 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.changed.append(label or key)
         parts = core.parts_for(key)
         if "system" in parts:
+            self.banner.set_title("Apply the new battery charge limit?")
             self.banner.set_revealed(True)
         self.pending_parts.update(p for p in parts if p != "system")
         if self.refresh_source:
@@ -959,7 +960,14 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.power_profiles(g)
         h = self.group(page, "Battery Health", "Stopping at 80% keeps the battery healthy when the Mac is usually plugged in.")
         self.choice(h, "Charge limit", "battery.chargeLimitPercent", [("No limit", None), ("80%", 80)],
-                    subtitle="Takes effect after Apply (asks for your password)")
+                    subtitle="Apply changes only the battery limit.")
+        limit = battery.read_limit()
+        if limit is None:
+            self.banner.set_title("Battery limit readback is unavailable.")
+            self.banner.set_revealed(True)
+        elif limit != (self.s["battery"]["chargeLimitPercent"] or 100):
+            self.banner.set_title(f"Battery currently set to {limit}%. Apply the selected limit?")
+            self.banner.set_revealed(True)
 
     def power_profiles(self, group):
         # Read the daemon's actual choices. Performance is hardware dependent.
@@ -1014,10 +1022,25 @@ class SettingsWindow(Adw.ApplicationWindow):
         refresh()
 
     def apply_system(self):
-        script = core.REPO / "apply.sh"
-        spawn(["foot", "--app-id=aurora-apply", "-e", "sh", "-c",
-               f"{shlex.quote(str(script))} switch; echo; read -p 'Press Enter to close this window.' _"])
-        self.banner.set_revealed(False)
+        if self._applying_limit:
+            return
+        limit = self.s["battery"]["chargeLimitPercent"]
+        self._applying_limit = True
+        self.banner.set_title("Applying battery limit…")
+        self.banner.set_sensitive(False)
+
+        def done(error):
+            self._applying_limit = False
+            self.banner.set_sensitive(True)
+            if error:
+                self.banner.set_title(error)
+            elif self.s["battery"]["chargeLimitPercent"] != limit:
+                self.banner.set_title("Apply the new battery charge limit?")
+            else:
+                self.banner.set_revealed(False)
+                self.toast("Battery limit verified.")
+
+        in_background(lambda: battery.apply_limit(limit), done)
 
     # -- Touch ID -----------------------------------------------------------------------
 
@@ -1197,6 +1220,7 @@ class SettingsWindow(Adw.ApplicationWindow):
             done_ok, kind, msg = result
             dialog.close()
             if done_ok:
+                spawn(["/run/current-system/sw/bin/aurora-desktop", "generate", "idle"])
                 self.toast("Fingerprint added")
             elif kind != "cancelled":
                 self.toast(msg or "No fingerprint added")
@@ -1228,6 +1252,7 @@ class SettingsWindow(Adw.ApplicationWindow):
             def done(res):
                 self._fprint_busy = False
                 if res.returncode == 0:
+                    spawn(["/run/current-system/sw/bin/aurora-desktop", "generate", "idle"])
                     self.toast("Fingerprints removed")
                 else:
                     _kind, msg = core.classify_fprint_error(res.stdout + "\n" + res.stderr, res.returncode)

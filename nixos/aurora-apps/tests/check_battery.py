@@ -1,6 +1,7 @@
 """Exercise the benchmark with synthetic clock and kernel readings."""
 import io
 import unittest
+import subprocess
 from contextlib import redirect_stdout
 from unittest.mock import patch
 
@@ -22,6 +23,22 @@ class BatteryTest(unittest.TestCase):
             clock.monotonic.side_effect = [0, 5 if sleep else duration]
             battery.measure(sleep, 30)
         return output.getvalue()
+
+    def test_limit_is_not_a_rebuild(self):
+        from aurora import core
+        with patch.object(core, "ok", return_value=subprocess.CompletedProcess([], 0)) as run:
+            for value in (True, 49, 101, "80", 80.5):
+                self.assertTrue(battery.apply_limit(value))
+            run.assert_not_called()
+            for value, target in [(80, 80), (None, 100)]:
+                with patch.object(battery, "read_limit", return_value=target):
+                    self.assertIsNone(battery.apply_limit(value))
+                run.assert_called_with(["/run/current-system/sw/bin/systemctl", "start",
+                                        f"poppyos-charge@{target}.service"], timeout=120)
+            with patch.object(battery, "read_limit", return_value=100):
+                self.assertTrue(battery.apply_limit(80))
+            run.return_value = subprocess.CompletedProcess([], 1)
+            self.assertTrue(battery.apply_limit(None))
 
     def test_rates(self):
         self.assertIn("1.00 W average", self.sample())

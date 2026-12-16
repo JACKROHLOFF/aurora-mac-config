@@ -12,5 +12,6 @@
     ./codex-desktop.nix
     ./desktop.nix
     ./mac.nix
+    ./auth.nix
   ];
 }

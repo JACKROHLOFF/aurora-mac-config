@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Apply aurora-mac-config to this Mac.
 #
-#   ./apply.sh          try it: active now, gone after the next restart
+#   ./apply.sh          test activation until reboot (configuration files persist)
 #   ./apply.sh switch   keep it: becomes the default at every startup
 #   ./apply.sh build    only check that it builds; leaves /etc/nixos untouched
 #
@@ -22,69 +22,13 @@ esac
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 etc=/etc/nixos
-dest=$etc/mac
-
 if [[ ! -f $etc/flake.nix || ! -f $etc/owner.nix ]]; then
-  echo "This doesn't look like an Aurora NixOS install: $etc/flake.nix or $etc/owner.nix is missing." >&2
+  echo "This doesn't look like an Aurora NixOS install." >&2
   exit 1
 fi
 
-if [[ $mode == build ]]; then
-  # Build in a temporary staging directory so /etc/nixos is never modified.
-  stage=$(sudo mktemp -d -t aurora-build.XXXXXX)
-  cleanup() { sudo rm -rf "$stage"; }
-  trap cleanup EXIT
-  sudo chmod 700 "$stage"
-  sudo cp "$etc/flake.nix" "$etc/flake.lock" "$etc/machine.nix" "$etc/owner.nix" "$stage/"
-  if sudo test -f "$etc/owner-base.nix"; then
-    sudo cp "$etc/owner-base.nix" "$stage/owner-base.nix"
-  fi
-  sudo mkdir -p "$stage/mac"
-  sudo cp -R "$here/nixos/." "$stage/mac/"
-  sudo find "$stage/mac" -name __pycache__ -type d -exec rm -rf {} +
-  sudo chmod -R a+rX "$stage/mac"
-  sudo nixos-rebuild build --flake "$stage#aurora"
-  echo "It builds. Nothing was changed (including /etc/nixos)."
-  exit 0
-fi
-
-# Copy the modules in. A fresh copy each time, so deleted files go away too.
-sudo rm -rf "$dest.new"
-sudo mkdir -p "$dest.new"
-sudo cp -R "$here/nixos/." "$dest.new/"
-sudo find "$dest.new" -name __pycache__ -type d -exec rm -rf {} +
-sudo chmod -R a+rX "$dest.new"
-sudo rm -rf "$dest"
-sudo mv "$dest.new" "$dest"
-
-# The first time: keep Aurora's generated owner.nix as owner-base.nix and
-# put a small owner.nix in its place that imports both it and ./mac.
-marker="# aurora-mac-config"
-if ! sudo grep -qF "$marker" "$etc/owner.nix"; then
-  if [[ -e $etc/owner-base.nix ]]; then
-    echo "$etc/owner-base.nix already exists, but owner.nix doesn't import ./mac. Fix this by hand." >&2
-    exit 1
-  fi
-  sudo mv "$etc/owner.nix" "$etc/owner-base.nix"
-  printf '%s\n' \
-    "$marker: your generated settings plus the folder copied from aurora-mac-config." \
-    "# Put your own changes in ~/aurora-mac-config, not here." \
-    '{ ... }:' \
-    '{' \
-    '  imports = [' \
-    '    ./owner-base.nix' \
-    '    ./mac' \
-    '  ];' \
-    '}' | sudo tee "$etc/owner.nix" >/dev/null
-  echo "owner.nix now imports ./owner-base.nix (Aurora's original) and ./mac."
-fi
-
-# A flake in a git folder only sees files git knows about.
-if [[ -d $etc/.git ]]; then
-  sudo git -C "$etc" add -A
-fi
-
-sudo nixos-rebuild "$mode" --flake "$etc#aurora"
+sudo /run/current-system/sw/bin/bash "$here/deploy.sh" "$mode"
+if [[ $mode == build ]]; then exit 0; fi
 
 start_hint="To start Hyprland: if you're on the Mac's own screen, type exit and log in again."
 
@@ -104,13 +48,13 @@ if [[ $mode == test || $mode == switch ]] && [[ -n ${HYPRLAND_INSTANCE_SIGNATURE
   # nixos-rebuild restarts polkit.service on system-path changes, leaving
   # hyprpolkitagent 0.2.0 unregistered until restarted.
   systemctl --user restart hyprpolkitagent.service >/dev/null 2>&1 || true
+  systemctl --user start poppyos-polkit-watch.service || echo "Polkit monitoring failed to start. Check Doctor." >&2
   start_hint="The desktop has been refreshed. If something still looks old, log out and back in."
 fi
 
 case $mode in
   test)
-    echo "Applied until the next restart. $start_hint"
-    echo "Once you're happy with it, keep it with: $here/apply.sh switch"
+    echo "Active until restart. The configuration files persist. $start_hint"
     ;;
   switch) echo "Applied, and it's now the default at startup. $start_hint" ;;
   boot) echo "It becomes the default at the next restart." ;;

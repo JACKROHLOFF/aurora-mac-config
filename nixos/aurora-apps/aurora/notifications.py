@@ -281,7 +281,8 @@ class Center:
             "timeout": timeout,
         }
         self.items.insert(0, n)
-        if not self.dnd or n["urgency"] == 2:
+        # Even urgent banners are private on the lock screen.
+        if (not self.dnd or n["urgency"] == 2) and core.session_locked() is False:
             self.banners.show(n)
         self._changed()
         return nid

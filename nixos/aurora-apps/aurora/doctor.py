@@ -35,6 +35,7 @@ SYSTEM_SERVICES = [
 
 USER_SERVICES = [
     "hyprpolkitagent.service",
+    "poppyos-polkit-watch.service",
     "aurora-display-light.service",
     "aurora-camera-denoise.service",
     "speakerguardd-v2-session.service",
@@ -87,7 +88,7 @@ def _service_info(unit, user=False):
     cmd = ["systemctl"] + (["--user"] if user else []) + [
         "show", unit,
         "-p", "LoadState", "-p", "ActiveState", "-p", "SubState",
-        "-p", "Result", "-p", "MainPID", "-p", "ActiveEnterTimestampMonotonic",
+        "-p", "NRestarts", "-p", "Result", "-p", "MainPID", "-p", "ActiveEnterTimestampMonotonic",
     ]
     res = _run(cmd, timeout=4)
     props = {}
@@ -101,6 +102,7 @@ def _service_info(unit, user=False):
     except ValueError:
         mono_us = 0
     return {
+        "restarts": int(props.get("NRestarts", "0") or 0),
         "unit": unit,
         "scope": "user" if user else "system",
         "load": props.get("LoadState", "unknown"),
@@ -307,7 +309,19 @@ def _lock_info(settings):
     cursor_opt = _run(["hyprctl", "getoption", "cursor:inactive_timeout"], timeout=3).stdout
     timeout_match = re.search(r"float:\s*([0-9.]+)", cursor_opt)
     swayidle_running = _run(["pgrep", "-f", r"(^|/)\.?swayidle(-wrapped)?( |$)"], timeout=3).returncode == 0
-    hyprlock_running = _run(["pidof", "hyprlock"], timeout=3).returncode == 0
+    pam = {}
+    for name in ("hyprlock", "swaylock", "login", "greetd"):
+        content = _read_text(f"/etc/pam.d/{name}")
+        if content is None and name == "greetd":
+            continue
+        lines = [line for line in (content or "").splitlines() if line.startswith("auth ")]
+        pam[name] = any(
+            "[success=ok new_authtok_reqd=ok default=2]" in a and "pam_unix.so" in a
+            and "pam_aurora_touchid.so" in b and b.startswith("auth optional ")
+            and "pam_permit.so" in c and c.startswith("auth sufficient ")
+            and "pam_deny.so" in d and d.startswith("auth required ")
+            for a, b, c, d in zip(lines, lines[1:], lines[2:], lines[3:])
+        )
     return {
         "enabled": bool(settings["lock"]["enabled"]),
         "after_minutes": settings["lock"]["afterMinutes"],
@@ -315,7 +329,8 @@ def _lock_info(settings):
         "hyprlock_available": bool(shutil.which("hyprlock")),
         "swaylock_available": bool(shutil.which("swaylock")),
         "swayidle_active": swayidle_running,
-        "currently_locked": hyprlock_running,
+        "currently_locked": core.session_locked(),
+        "pam_rearm_order": pam,
         "hide_cursor": (hide_match.group(1).lower() == "true") if hide_match else None,
         "hyprlock_fingerprint_enabled": fp_enabled,
         "cursor_inactive_timeout": float(timeout_match.group(1)) if timeout_match else None,
@@ -561,7 +576,8 @@ def summarize_buckets(report):
     if auth["polkit_agent_stale"]:
         failed.append("auth:hyprpolkitagent stale after polkitd restart")
     elif auth["polkit_agent_active"]:
-        active.append("auth:hyprpolkitagent registered")
+        active.append("auth:hyprpolkitagent running")
+        untested.append("auth:interactive Polkit prompt requires verification")
     else:
         failed.append("auth:hyprpolkitagent inactive")
 
@@ -587,12 +603,36 @@ def summarize_buckets(report):
     else:
         active.append("lock:pam_aurora_touchid configured in hyprlock")
 
+    for name, valid in lock.get("pam_rearm_order", {}).items():
+        if not valid and (name != "hyprlock" or lock["pam_hyprlock_touchid_rearm"]):
+            failed.append(f"lock:missing or unexpected Touch ID PAM order in {name}")
+    if lock.get("enabled") and disp["session_connected"] and not lock.get("swayidle_active"):
+        failed.append("lock:idle locking configured but swayidle is absent")
+    for name, info in svc.items():
+        if info.get("restarts", 0) >= 3:
+            failed.append(f"{name} restarted repeatedly")
+        if name.startswith("xdg-desktop-portal") and info["load"] == "not-found":
+            failed.append(f"{name} unavailable")
+    for path, mb in report.get("free_mib", {}).items():
+        if mb is None:
+            untested.append(f"storage:cannot check {path}")
+        elif mb < (128 if path == "/boot" else 1024):
+            failed.append(f"storage:only {mb} MiB free on {path}")
+    if report.get("system", {}).get("active_differs_from_saved"):
+        active.append("generation:temporary or pending boot change")
     # Stale processes
     for sp in report["stale_processes"]["stale"]:
         failed.append(f"stale-process:{sp['name']} (pid {sp['pid']})")
 
     # Hardware
     hw = report["hardware"]
+    bat = hw.get("battery", {})
+    if bat.get("available"):
+        limit = bat.get("charge_limit_readback")
+        if limit is None:
+            untested.append("battery:charge limit unavailable")
+        elif limit != (bat.get("charge_limit_configured") or 100):
+            failed.append("battery:requested and reported limits differ")
     if hw["power_mode"]["services_agree"]:
         active.append(f"power-mode:{hw['power_mode']['daemon_profile']} (ppd+budget+modes agree)")
     elif hw["power_mode"]["daemon_profile"]:
@@ -616,8 +656,10 @@ def summarize_buckets(report):
         available.append("sleep:deep")
     else:
         failed.append("sleep:deep mode not selected")
-    if not any(e.get("duration_seconds", 0) >= 60 for e in sl["recent_sleeps"]):
-        untested.append("sleep:extended lid sleep (>=60s) not observed in recent logs")
+    if sl.get("current_boot_stats", {}).get("fail", 0):
+        failed.append("sleep:suspend failures in current boot")
+    if not any(e.get("duration_seconds", 0) >= 1800 and e.get("mode") == "deep" for e in sl["recent_sleeps"]):
+        untested.append("sleep:extended lid sleep (>=30 min) not observed in recent logs")
 
     return {
         "available": available,
@@ -636,7 +678,14 @@ def collect():
     for u in USER_SERVICES:
         services[u] = _service_info(u, user=True)
 
+    free = {}
+    for path in ("/", "/boot", "/nix/store"):
+        try:
+            free[path] = shutil.disk_usage(path).free // (1024 * 1024)
+        except OSError:
+            free[path] = None
     report = {
+        "free_mib": free,
         "system": _system_info(),
         "display": _display_info(),
         "services": services,

@@ -496,6 +496,7 @@ MENU = [
     ("System Settings…", ["aurora-settings"], "⌘ ,"),
     ("App Library", ["aurora-launchpad"], "⌘ Space"),
     None,
+    ("Sleep", ["aurora-desktop", "power", "sleep"], ""),
     ("Lock Screen", ["aurora-desktop", "lock"], "⌃ ⌘ Q"),
     None,
     ("Restart…", ["aurora-desktop", "power", "restart"], ""),

@@ -18,7 +18,7 @@
     aurora-desktop status wifi|bluetooth|dnd|notifications
     aurora-desktop switch wifi|bluetooth|dnd [on|off]
     aurora-desktop lock             lock the screen
-    aurora-desktop power restart|shutdown|logout
+    aurora-desktop power sleep|restart|shutdown|logout
 
 Parts: hyprland, bar, dock, notifications, wallpaper, idle, icons (files on the desktop).
 """
@@ -140,7 +140,10 @@ def refresh(parts=None):
         if part in PARTS:
             start(part, s)
     if "system" in parts:
-        print("This change needs ./apply.sh (it asks for your password).")
+        from . import battery
+        error = battery.apply_limit(s["battery"]["chargeLimitPercent"])
+        if error:
+            raise SystemExit(error)
 
 
 def session():
@@ -154,12 +157,12 @@ LOCK_TIMEOUT_S = 4.0
 LOCK_READY_MARKER = "onLockLocked called"
 
 
-def _run_swaylock_fallback(s):
+def _run_swaylock_fallback(s, deadline):
     """Start swaylock -f and verify it is alive before returning."""
     try:
         res = subprocess.run(
             ["swaylock", "-f", "-c", core.theme(s)["colors"]["base"]],
-            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, timeout=5,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=max(0.01, deadline - time.monotonic()),
         )
     except (OSError, subprocess.TimeoutExpired) as e:
         print(f"aurora-desktop lock: swaylock fallback failed: {e}", file=sys.stderr)
@@ -168,7 +171,7 @@ def _run_swaylock_fallback(s):
         err = (res.stderr or "").strip()
         print(f"aurora-desktop lock: swaylock exited {res.returncode}" + (f": {err}" if err else ""), file=sys.stderr)
         return False
-    return subprocess.run(["pidof", "swaylock"], stdout=subprocess.DEVNULL).returncode == 0
+    return core.session_locked() is True
 
 
 def lock(timeout=LOCK_TIMEOUT_S):
@@ -180,63 +183,53 @@ def lock(timeout=LOCK_TIMEOUT_S):
     swaylock if hyprlock is unavailable or exits before acquiring the lock.
     """
     core.STATE.mkdir(parents=True, exist_ok=True)
-    lock_guard = open(core.STATE / "lock.lock", "w")
-    try:
-        fcntl.flock(lock_guard.fileno(), fcntl.LOCK_EX)
-        if subprocess.run(["pidof", "hyprlock"], stdout=subprocess.DEVNULL).returncode == 0:
-            return  # already locked
-        if subprocess.run(["pidof", "swaylock"], stdout=subprocess.DEVNULL).returncode == 0:
-            return  # fallback locker already active
-        s = core.load()
-        generate.lock_screen(s, core.theme(s))  # always the current wallpaper, name & fingerprint flag
-        log_path = core.STATE / "lock.log"
-        log = open(log_path, "w")
-        try:
-            proc = subprocess.Popen(
-                ["hyprlock", "--config", str(core.STATE / "hyprlock.conf")],
-                stdout=log, stderr=log, stdin=subprocess.DEVNULL, start_new_session=True,
-                env=core.clean_env(),
-            )
-        except OSError:
-            log.close()
-            if _run_swaylock_fallback(s):
-                return
-            raise SystemExit("aurora-desktop lock: neither hyprlock nor swaylock could lock the session.")
-        log.close()
-
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
+    deadline = time.monotonic() + timeout
+    with (core.STATE / "lock.lock").open("a") as guard:
+        while True:
             try:
-                if LOCK_READY_MARKER in log_path.read_text(errors="replace"):
-                    return
-            except OSError:
-                pass
-            if proc.poll() is not None:
+                fcntl.flock(guard.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
-            time.sleep(0.025)
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise SystemExit("Lock request timed out.")
+                time.sleep(0.025)
 
-        if proc.poll() is None:
-            # hyprlock is still alive after the bounded wait; check once more.
+        for name in ("hyprlock", "swaylock"):
+            if subprocess.run(["pgrep", "-u", str(os.getuid()), "-x", name],
+                              stdout=subprocess.DEVNULL).returncode == 0:
+                # Another invocation may have timed out while the locker is
+                # still starting. Never treat its mere existence as readiness.
+                while time.monotonic() < deadline:
+                    if core.session_locked() is True:
+                        return
+                    time.sleep(0.05)
+                raise SystemExit("Existing locker has no confirmed session lock.")
+        s = core.load()
+        try:
+            generate.lock_screen(s, core.theme(s))
+            log_path = core.STATE / "lock.log"
+            with log_path.open("w") as log:
+                proc = subprocess.Popen(
+                    ["hyprlock", "--config", str(core.STATE / "hyprlock.conf")],
+                    stdout=log, stderr=log, stdin=subprocess.DEVNULL, start_new_session=True,
+                    env=core.clean_env(),
+                )
+        except OSError:
+            if _run_swaylock_fallback(s, deadline):
+                return
+            raise SystemExit("No locker could acquire the session.")
+        while time.monotonic() < deadline:
+            if proc.poll() is not None:
+                if _run_swaylock_fallback(s, deadline):
+                    return
+                raise SystemExit("Both lockers failed to acquire the session.")
             try:
-                if LOCK_READY_MARKER in log_path.read_text(errors="replace"):
+                if LOCK_READY_MARKER in log_path.read_text(errors="replace") and core.session_locked() is True:
                     return
             except OSError:
                 pass
-            print("aurora-desktop lock: hyprlock did not report compositor lock within "
-                  f"{timeout:.1f}s (pid {proc.pid} still running).", file=sys.stderr)
-            raise SystemExit(1)
-
-        # hyprlock exited before acquiring the lock: try the fallback.
-        print(f"aurora-desktop lock: hyprlock exited ({proc.returncode}) before lock acquisition; trying swaylock.",
-              file=sys.stderr)
-        if _run_swaylock_fallback(s):
-            return
-        raise SystemExit("aurora-desktop lock: hyprlock exited early and swaylock fallback failed.")
-    finally:
-        try:
-            fcntl.flock(lock_guard.fileno(), fcntl.LOCK_UN)
-        finally:
-            lock_guard.close()
+            time.sleep(0.025)
+        raise SystemExit("Hyprlock did not confirm a lock before the deadline.")
 
 
 def _parse(value):
@@ -247,11 +240,17 @@ def _parse(value):
 
 
 def power(action):
+    if action == "sleep":
+        lock()
+        if core.session_locked() is not True:
+            raise SystemExit("Sleep cancelled because the session lock could not be confirmed.")
+        subprocess.run(["systemctl", "suspend"], check=True)
+        return
     labels = {"restart": ("Restart now?", "Restart", ["systemctl", "reboot"]),
               "shutdown": ("Shut down now?", "Shut Down", ["systemctl", "poweroff"]),
               "logout": ("Log out now?", "Log Out", ["hyprctl", "dispatch", "hl.dsp.exit()"])}
     if action not in labels:
-        raise SystemExit("Usage: aurora-desktop power restart|shutdown|logout")
+        raise SystemExit("Usage: aurora-desktop power sleep|restart|shutdown|logout")
     ask, yes, run = labels[action]
     # The  menu is still closing as this opens, which takes the keyboard from
     # it for a moment: fuzzel would otherwise quit at once, answering nothing.
