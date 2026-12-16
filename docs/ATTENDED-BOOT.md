@@ -63,7 +63,13 @@ After success, record the new backup directory and save work. Shut down normally
 
 ## 5. Observe the physical cycle and restore No limit
 
-Use `aurora-battery-bench charge` for each observation. Save the readings with their times in [HARDWARE.md](HARDWARE.md). For continuous observation use `watch -n 30 /run/current-system/sw/bin/aurora-battery-bench charge` and stop with Ctrl+C. This monitor only reads state.
+After the post-boot check passes, run the guided cycle in a terminal and follow its prompts.
+
+```bash
+cd ~/aurora-mac-config && ./tests/attended-charge.sh
+```
+
+It samples every 30 seconds. Wait for a reading after each power change. It restores No limit after five consecutive cutoff readings or if you press Ctrl+C during the limited phase. Keep the terminal open. If the initial check fails, the process is killed or power is lost, use the restoration commands below. The script cannot verify what you saw on the lock screen. Save the observations with their times in [HARDWARE.md](HARDWARE.md). For a single read-only sample, run `aurora-battery-bench charge`.
 
 - [ ] Disconnect and reconnect AC. The ac field should go from 1 to 0 and back to 1. Check that UPower stays enabled and start/end stay 75/80.
 - [ ] Compare readings before and after closing the lid and waking. Confirm suspend_count increased, the lock worked and 75/80 survived.

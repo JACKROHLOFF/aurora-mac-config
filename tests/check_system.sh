@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 bash -n apply.sh
 bash -n deploy.sh
+bash tests/check_charge_cycle.sh
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 stage=$scratch/flake
