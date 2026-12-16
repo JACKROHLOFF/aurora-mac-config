@@ -75,9 +75,7 @@ end
 -- starts with them, as the notifications part.
 hl.on("hyprland.start", function ()
     set_cursor()
-    hl.exec_cmd("aurora-desktop session")
-    -- App Library waits in the background, so it opens instantly.
-    hl.exec_cmd("aurora-launchpad --gapplication-service")
+    hl.exec_cmd(aurora_desktop .. " session")
 end)
 hl.on("config.reloaded", set_cursor)
 

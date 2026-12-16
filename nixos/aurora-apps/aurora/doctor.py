@@ -34,6 +34,8 @@ SYSTEM_SERVICES = [
 ]
 
 USER_SERVICES = [
+    "poppyos-idle.service", "poppyos-icons.service", "poppyos-wallpaper.service",
+    "poppyos-notifications.service", "poppyos-bar.service", "poppyos-dock.service", "poppyos-launchpad.service",
     "hyprpolkitagent.service",
     "poppyos-polkit-watch.service",
     "aurora-display-light.service",
@@ -170,6 +172,15 @@ def _system_info():
     }
 
 
+def _program_path(exe, argv):
+    # Only the executable or the Python wrapper script identifies the app.
+    # A shell, editor or search containing an app name is not that app.
+    if (Path(exe).name.startswith("python") and len(argv) > 1
+            and argv[1].startswith("/nix/store/") and argv[1].endswith("-wrapped")):
+        return argv[1]
+    return exe
+
+
 def _stale_processes():
     """Find running tracked apps/daemons whose /nix/store package differs from /run/current-system/sw/bin."""
     sw_bin = Path("/run/current-system/sw/bin")
@@ -217,13 +228,10 @@ def _stale_processes():
         # Skip sub-processes of Electron (renderer/gpu/utility/zygote) so each app reports once.
         if any(a.startswith("--type=") for a in argv):
             continue
-        cmd0 = argv[0] if argv else ""
-        joined = " ".join(argv[:3])
+        program = _program_path(exe, argv)
         for needle, name in matchers.items():
-            if needle in exe or needle in cmd0 or needle in joined:
-                # Prefer the package matching the binary/app name in argv/exe.
-                pkgs = re.findall(r"/nix/store/([^/]+)", exe + " " + joined)
-                pkg = next((p for p in pkgs if name.split("-")[0] in p or "aurora-apps" in p), pkgs[0] if pkgs else None)
+            if program.endswith(needle) or Path(program).name == f".{needle}-wrapped":
+                pkg = _store_pkg(program)
                 if pkg:
                     running.setdefault(name, []).append({"pid": pid, "package": pkg})
                 break
@@ -313,6 +321,9 @@ def _lock_info(settings):
     for name in ("hyprlock", "swaylock", "login", "greetd"):
         content = _read_text(f"/etc/pam.d/{name}")
         if content is None and name == "greetd":
+            continue
+        if name == "greetd" and "auth substack login" in content:
+            pam[name] = pam["login"] and "session include login" in content
             continue
         lines = [line for line in (content or "").splitlines() if line.startswith("auth ")]
         pam[name] = any(
@@ -608,6 +619,11 @@ def summarize_buckets(report):
             failed.append(f"lock:missing or unexpected Touch ID PAM order in {name}")
     if lock.get("enabled") and disp["session_connected"] and not lock.get("swayidle_active"):
         failed.append("lock:idle locking configured but swayidle is absent")
+    if disp["session_connected"]:
+        for part in report.get("required_components", []):
+            service = f"poppyos-{part}.service"
+            if svc.get(service, {}).get("active") != "active":
+                failed.append(f"{service} should be running")
     for name, info in svc.items():
         if info.get("restarts", 0) >= 3:
             failed.append(f"{name} restarted repeatedly")
@@ -620,6 +636,8 @@ def summarize_buckets(report):
             failed.append(f"storage:only {mb} MiB free on {path}")
     if report.get("system", {}).get("active_differs_from_saved"):
         active.append("generation:temporary or pending boot change")
+    if report.get("preferences_invalid"):
+        failed.append("settings:invalid preferences, using a backup or defaults")
     # Stale processes
     for sp in report["stale_processes"]["stale"]:
         failed.append(f"stale-process:{sp['name']} (pid {sp['pid']})")
@@ -684,8 +702,11 @@ def collect():
             free[path] = shutil.disk_usage(path).free // (1024 * 1024)
         except OSError:
             free[path] = None
+    from . import desktop
     report = {
+        "required_components": [part for part in desktop.PARTS if desktop._command(part, settings)],
         "free_mib": free,
+        "preferences_invalid": core.read_preferences()[1],
         "system": _system_info(),
         "display": _display_info(),
         "services": services,

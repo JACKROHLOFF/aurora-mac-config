@@ -1,10 +1,6 @@
-"""Shared pieces: where settings live, reading and writing them, the theme.
+"""Shared preferences, services and theme for the PoppyOS desktop."""
 
-Every choice lives in one file, ~/aurora-mac-config/nixos/settings.json. It
-only needs the values that differ from defaults.json; anything missing falls
-back to the default. The Settings app, the `aurora-desktop` command and AI
-agents all edit that same file.
-"""
+from . import preferences
 
 import copy
 import json
@@ -22,7 +18,9 @@ os.environ.pop("LD_PRELOAD", None)
 
 HOME = Path.home()
 REPO = Path(os.environ.get("AURORA_MAC_CONFIG_DIR", HOME / "aurora-mac-config"))
-SETTINGS_PATH = Path(os.environ.get("AURORA_SETTINGS", REPO / "nixos" / "settings.json"))
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config")) / "aurora"
+SETTINGS_PATH = Path(os.environ.get("AURORA_SETTINGS", CONFIG / "settings.json"))
+LEGACY_SETTINGS = None if "AURORA_SETTINGS" in os.environ else REPO / "nixos" / "settings.json"
 STATE = Path(os.environ.get("XDG_STATE_HOME", HOME / ".local" / "state")) / "aurora"
 DEFAULTS_PATH = Path(__file__).with_name("defaults.json")
 # The PoppyOS logo files (branding.nix).
@@ -96,22 +94,12 @@ def _merge(base, override):
     return out
 
 
-def _read_user():
-    try:
-        with open(SETTINGS_PATH) as f:
-            return json.load(f)
-    except FileNotFoundError:
-        return {}
-    except json.JSONDecodeError as e:
-        # A broken file shouldn't take the desktop down: use the defaults
-        # and say what's wrong.
-        print(f"aurora: {SETTINGS_PATH} isn't valid JSON ({e}); using defaults.")
-        return {}
+def read_preferences():
+    return preferences.read(SETTINGS_PATH, LEGACY_SETTINGS, defaults()["settings"])
 
 
 def load():
-    """All settings: defaults with the owner's choices on top."""
-    return _merge(defaults()["settings"], _read_user())
+    return _merge(defaults()["settings"], read_preferences()[0])
 
 
 def get(settings, dotted):
@@ -122,19 +110,11 @@ def get(settings, dotted):
 
 
 def set_value(dotted, value):
-    """Change one setting in settings.json, keeping everything else as is."""
-    user = _read_user()
-    node = user
-    parts = dotted.split(".")
-    for part in parts[:-1]:
-        node = node.setdefault(part, {})
-    node[parts[-1]] = value
-    SETTINGS_PATH.parent.mkdir(parents=True, exist_ok=True)
-    tmp = SETTINGS_PATH.with_suffix(".json.tmp")
-    with open(tmp, "w") as f:
-        json.dump(user, f, indent=2)
-        f.write("\n")
-    tmp.replace(SETTINGS_PATH)
+    preferences.update(SETTINGS_PATH, LEGACY_SETTINGS, defaults()["settings"], dotted, value)
+
+
+def reset_section(section):
+    preferences.update(SETTINGS_PATH, LEGACY_SETTINGS, defaults()["settings"], section, None, reset=True)
 
 
 def _valid_hex(value, fallback):
@@ -512,7 +492,7 @@ def notification_state():
 
 
 # Which parts of the desktop each group of settings touches, so a change
-# only restarts what it has to. "system" means it needs ./apply.sh.
+# only restarts what it has to. "system" applies the authorized charge limit only.
 PARTS_FOR = {
     "display": ["hyprland"],
     "input": ["hyprland"],

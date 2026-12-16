@@ -57,6 +57,7 @@ python3Packages.buildPythonApplication {
     ${python3Packages.python.interpreter} tests/check_battery.py
     ${python3Packages.python.interpreter} tests/check_desktop.py
     ${python3Packages.python.interpreter} tests/check_doctor.py
+    ${python3Packages.python.interpreter} tests/check_preferences.py
     runHook postCheck
   '';
 

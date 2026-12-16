@@ -7,6 +7,12 @@ from aurora import doctor
 
 
 class DoctorTests(unittest.TestCase):
+    def test_app_identity_ignores_shell_arguments(self):
+        shell = "/nix/store/demo-bash/bin/bash"
+        self.assertEqual(doctor._program_path(shell, ["bash", "-c", "hyprlock waybar"]), shell)
+        wrapper = "/nix/store/demo-aurora-apps/bin/.aurora-icons-wrapped"
+        self.assertEqual(doctor._program_path("/bin/python3", ["python3", wrapper]), wrapper)
+
     def test_parse_sleep_journal(self):
         lines = [
             "1797370000.000000 jOS kernel: PM: suspend entry (deep)",

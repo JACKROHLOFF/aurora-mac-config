@@ -3,6 +3,7 @@
     aurora-desktop session          start everything (Hyprland runs this at login)
     aurora-desktop refresh [PART…]  rewrite configs and restart parts (all if none given)
     aurora-desktop set KEY VALUE    change a setting and apply it, e.g. set dock.enabled false
+    aurora-desktop reset SECTION   restore a settings section to its defaults
     aurora-desktop get [KEY]        show a setting (or all of them)
     aurora-desktop display-report   what the built-in screen is doing (mode, adaptive refresh, HDR)
     aurora-desktop display-check    each screen's scale, and which apps are drawn sharp (Wayland)
@@ -20,7 +21,7 @@
     aurora-desktop lock             lock the screen
     aurora-desktop power sleep|restart|shutdown|logout
 
-Parts: hyprland, bar, dock, notifications, wallpaper, idle, icons (files on the desktop).
+Parts: hyprland, bar, dock, notifications, wallpaper, idle, icons, launchpad.
 """
 
 import fcntl
@@ -36,7 +37,7 @@ from pathlib import Path
 from . import core, generate
 
 PIDS = core.STATE / "pids"
-PARTS = ["wallpaper", "bar", "dock", "notifications", "idle", "icons"]
+PARTS = ["idle", "wallpaper", "bar", "dock", "notifications", "icons", "launchpad"]
 # Old copies of a part started some other way (before aurora-desktop).
 STRAYS = {
     "bar": r"(^|/)\.?waybar(-wrapped)?( |$)",
@@ -51,6 +52,8 @@ STRAYS = {
 
 def _command(part, s):
     st = core.STATE
+    if part == "launchpad":
+        return ["aurora-launchpad", "--gapplication-service"]
     if part == "bar":
         return ["waybar", "--config", str(st / "waybar/config.json"), "--style", str(st / "waybar/style.css")]
     if part == "wallpaper":
@@ -69,7 +72,7 @@ def _command(part, s):
         lk = s["lock"]
         if not lk["enabled"]:
             return None
-        lock = "aurora-desktop lock"
+        lock = "/run/current-system/sw/bin/aurora-desktop lock"
         cmd = ["swayidle", "-w", "timeout", str(int(lk["afterMinutes"]) * 60), lock]
         if lk["beforeSleep"]:
             cmd += ["before-sleep", lock]
@@ -77,68 +80,69 @@ def _command(part, s):
     raise SystemExit(f"Unknown part: {part}")
 
 
-def _alive(pid):
-    try:
-        os.kill(pid, 0)
-        return True
-    except OSError:
-        return False
+def _unit(part):
+    if part not in PARTS:
+        raise SystemExit(f"Unknown desktop component: {part}")
+    return f"poppyos-{part}.service"
 
 
-def stop(part):
+def run_part(part):
+    _unit(part)
+    command = _command(part, core.load())
+    if not command:
+        raise SystemExit(77)
+    env = core.clean_env()
+    env["PATH"] = "/run/wrappers/bin:/run/current-system/sw/bin:" + env.get("PATH", "")
+    os.execve("/run/current-system/sw/bin/" + command[0], command, env)
+
+
+def _migrate(part):
+    # Retire only the previous launcher's recorded process. PIDs can be
+    # recycled, so check the owner and executable before signalling it.
     pidfile = PIDS / part
-    if pidfile.exists():
-        try:
-            pid = int(pidfile.read_text())
-            if _alive(pid):
+    if not pidfile.exists() or part not in STRAYS:
+        return
+    try:
+        pid = int(pidfile.read_text())
+        proc = Path("/proc") / str(pid)
+        if pid > 1 and proc.stat().st_uid == os.getuid():
+            args = (proc / "cmdline").read_bytes().split(b"\0")
+            if any(re.search(STRAYS[part], os.fsdecode(arg)) for arg in args[:2]):
                 os.kill(pid, signal.SIGTERM)
                 for _ in range(20):
-                    if not _alive(pid):
+                    if not proc.exists():
                         break
                     time.sleep(0.05)
-        except (ValueError, OSError):
-            pass
-        pidfile.unlink(missing_ok=True)
-    if part in STRAYS:
-        subprocess.run(["pkill", "-f", STRAYS[part]], check=False)
+    except (ValueError, ProcessLookupError, FileNotFoundError):
+        pass
+    pidfile.unlink(missing_ok=True)
 
 
-def start(part, s=None):
-    s = s or core.load()
-    cmd = _command(part, s)
-    if cmd is None:
-        return  # turned off in settings
-    PIDS.mkdir(parents=True, exist_ok=True)
-    log = open(core.STATE / f"{part}.log", "w")
-    try:
-        proc = subprocess.Popen(cmd, stdout=log, stderr=log, stdin=subprocess.DEVNULL,
-                                start_new_session=True, env=core.clean_env())
-    except OSError as e:
-        # One missing program shouldn't stop the rest of the desktop.
-        print(f"aurora-desktop: couldn't start {part} ({cmd[0]}): {e.strerror}", file=sys.stderr)
-        log.write(f"couldn't start {cmd[0]}: {e}\n")
+def _manage(parts, settings, action):
+    if not parts:
         return
-    finally:
-        log.close()
-    (PIDS / part).write_text(str(proc.pid))
+    enabled, disabled = [], []
+    for part in parts:
+        unit = _unit(part)
+        _migrate(part)
+        if action == "stop" or not _command(part, settings):
+            disabled.append(unit)
+        else:
+            enabled.append(unit)
+    if disabled:
+        subprocess.run(["systemctl", "--user", "stop", *disabled], check=True)
+    if enabled:
+        subprocess.run(["systemctl", "--user", action, *enabled], check=True)
 
 
 def refresh(parts=None):
     parts = parts or ["hyprland", *PARTS]
     s = generate.generate(parts + (["gtk"] if "hyprland" in parts else []))
     if "hyprland" in parts and os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
-        subprocess.run(["hyprctl", "reload"], check=False, stdout=subprocess.DEVNULL)
-    for part in parts:
-        if part in PARTS:
-            stop(part)
-    # Volume OSD starts on demand; stop any running copy when theme/panels refresh
-    # so the next volume key press picks up updated colours and binaries.
+        subprocess.run(["hyprctl", "reload"], check=True, stdout=subprocess.DEVNULL)
     if "notifications" in parts or "bar" in parts:
-        subprocess.run(["pkill", "-f", r"/\.aurora-volume-wrapped( |$)"], check=False)
-    time.sleep(0.2)
-    for part in parts:
-        if part in PARTS:
-            start(part, s)
+        subprocess.run(["pkill", "-u", str(os.getuid()), "-f", r"/\.aurora-volume-wrapped( |$)"], check=False)
+    _manage([part for part in parts if part in PARTS], s, "restart")
     if "system" in parts:
         from . import battery
         error = battery.apply_limit(s["battery"]["chargeLimitPercent"])
@@ -147,10 +151,10 @@ def refresh(parts=None):
 
 
 def session():
-    s = generate.generate()
-    for part in PARTS:
-        stop(part)
-        start(part, s)
+    settings = generate.generate()
+    subprocess.run(["systemctl", "--user", "import-environment", "WAYLAND_DISPLAY",
+                    "HYPRLAND_INSTANCE_SIGNATURE", "XDG_CURRENT_DESKTOP"], check=True)
+    _manage(PARTS, settings, "restart")
 
 
 LOCK_TIMEOUT_S = 4.0
@@ -184,6 +188,7 @@ def lock(timeout=LOCK_TIMEOUT_S):
     """
     core.STATE.mkdir(parents=True, exist_ok=True)
     deadline = time.monotonic() + timeout
+    core.STATE.chmod(0o700)
     with (core.STATE / "lock.lock").open("a") as guard:
         while True:
             try:
@@ -569,6 +574,9 @@ def main(argv=None):
 
     if cmd == "display-report":
         print(core.display_report(core.hyprctl_json("monitors all")))
+    elif cmd == "watch-display" and len(args) == 1:
+        from . import display_preview
+        display_preview.watch(args[0])
     elif cmd == "display-check":
         from . import retina
         retina.report()
@@ -586,13 +594,12 @@ def main(argv=None):
         refresh(args or None)
         if not quiet:
             print("Desktop refreshed.")
-    elif cmd == "start":
-        for p in args:
-            generate.generate([p])
-            start(p)
-    elif cmd == "stop":
-        for p in args:
-            stop(p)
+    elif cmd == "run-part" and len(args) == 1:
+        run_part(args[0])
+    elif cmd in ("start", "stop"):
+        if cmd == "start" and args:
+            generate.generate(args)
+        _manage(args, core.load(), cmd)
     elif cmd == "set":
         if len(args) != 2:
             raise SystemExit("Usage: aurora-desktop set KEY VALUE   (e.g. set dock.enabled false)")
@@ -607,9 +614,17 @@ def main(argv=None):
                          and not isinstance(value, bool) and not isinstance(current, bool)))
         if not same_kind:
             raise SystemExit(f"{key} should be like {json.dumps(current)}, not {json.dumps(value)}.")
-        core.set_value(key, value)
+        try:
+            core.set_value(key, value)
+        except (OSError, ValueError) as exc:
+            raise SystemExit(f"Could not save {key}: {exc}")
         refresh(core.parts_for(key))
         print(f"{key} = {json.dumps(value)}")
+    elif cmd == "reset":
+        if len(args) != 1 or args[0] not in core.defaults()["settings"]:
+            raise SystemExit("Usage: aurora-desktop reset SECTION")
+        core.reset_section(args[0])
+        refresh(core.parts_for(args[0]))
     elif cmd == "get":
         s = core.load()
         print(json.dumps(core.get(s, args[0]) if args else s, indent=2))

@@ -13,7 +13,7 @@ import re
 import shutil
 import subprocess
 
-from . import core
+from . import core, preferences
 
 # Nerd Font icons.
 ICON = {
@@ -61,10 +61,7 @@ def _bar_names():
 
 
 def _write(path, text):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text)
-    tmp.replace(path)
+    preferences.atomic_write(path, text)
 
 
 def _lua(value, indent=0):
@@ -118,6 +115,9 @@ def _external_monitors(s):
 
 
 def hyprland(s, t):
+    from . import display_preview
+    if preview := display_preview.current():
+        s = dict(s, display=preview["display"])
     c = t["colors"]
     gaps_in, gaps_out = _gaps(s, t)
     data = {

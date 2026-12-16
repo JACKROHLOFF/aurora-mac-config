@@ -21,8 +21,8 @@
   # logs in by itself and starts the desktop. Only once per boot and only
   # there: logging out, a crashed desktop or another text screen
   # (Ctrl+Alt+F2 and up) still asks for the password.
-  services.getty.autologinUser = "jrohloff";
-  services.getty.autologinOnce = true;
+  services.getty.autologinUser = lib.mkIf (!config.services.greetd.enable) "jrohloff";
+  services.getty.autologinOnce = lib.mkIf (!config.services.greetd.enable) true;
 
   # The clock follows where the Mac is: the time zone is set from Wi-Fi
   # location (geoclue) and changes on its own when you travel.

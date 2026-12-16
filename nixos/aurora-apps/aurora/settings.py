@@ -3,8 +3,7 @@
 Choices that last (Dock, Menu Bar, Appearance, Trackpad...) go into
 settings.json and apply right away through `aurora-desktop refresh`. Things
 that change all the time (Wi-Fi, Bluetooth, volume, brightness) talk straight
-to the services that run them. When the window closes, changes to
-settings.json are committed to git so they can be undone.
+to the services that run them. Preferences are private to this account.
 
     aurora-settings [--page wifi|bluetooth|sound|displays|desktop|menubar|datetime|
                      appearance|motion|input|lock|notifications|battery|touchid|about]
@@ -20,7 +19,7 @@ import threading
 from pathlib import Path
 
 from . import ui  # noqa: F401  (sets up GTK)
-from . import battery, core, generate  # noqa: E402
+from . import battery, core, display_preview, generate  # noqa: E402
 
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
@@ -75,7 +74,6 @@ class SettingsWindow(Adw.ApplicationWindow):
         self.app = app
         self.s = core.load()
         self.pending_parts = set()
-        self.changed = []
         self.refresh_source = 0
         self.built = {}
         self._applying_limit = False
@@ -157,9 +155,15 @@ class SettingsWindow(Adw.ApplicationWindow):
                 return
         except (KeyError, TypeError):
             pass  # a new entry, such as a newly connected display
-        core.set_value(key, value)
+        if key.startswith("display."):
+            self.preview_display(key, value)
+            return
+        try:
+            core.set_value(key, value)
+        except (ValueError, OSError):
+            self.toast("Could not save that setting. The previous value is still active.")
+            return
         self.s = core.load()
-        self.changed.append(label or key)
         parts = core.parts_for(key)
         if "system" in parts:
             self.banner.set_title("Apply the new battery charge limit?")
@@ -621,6 +625,44 @@ class SettingsWindow(Adw.ApplicationWindow):
 
     # -- Displays -------------------------------------------------------------------
 
+    def preview_display(self, key, value):
+        try:
+            token = display_preview.begin(key, value)
+        except (OSError, KeyError, ValueError, subprocess.SubprocessError):
+            self.toast("Display preview failed. The saved layout was kept.")
+            self._rebuild_page("displays")
+            return
+        dialog = Adw.AlertDialog(heading="Keep these display settings?")
+        dialog.add_response("revert", "Revert")
+        dialog.add_response("keep", "Keep Changes")
+        dialog.set_close_response("revert")
+        dialog.set_default_response("revert")
+        seconds = display_preview.TIMEOUT
+
+        def tick():
+            nonlocal seconds
+            if seconds <= 0 or not display_preview.current():
+                dialog.close()
+                return False
+            dialog.set_body(f"The previous layout returns in {seconds} seconds.")
+            seconds -= 1
+            return True
+
+        def answer(_dialog, response):
+            if GLib.MainContext.default().find_source_by_id(timer):
+                GLib.source_remove(timer)
+            try:
+                display_preview.finish(token, response == "keep")
+            except (ValueError, OSError):
+                self.toast("Could not save the display change.")
+            self.s = core.load()
+            self._rebuild_page("displays")
+
+        timer = GLib.timeout_add(1000, tick)
+        dialog.connect("response", answer)
+        dialog.present(self)
+        tick()
+
     def page_displays(self, page):
         monitors = core.hyprctl_json("monitors all") or []
         g = self.group(page, "Built-in Display", core.display_report(monitors))
@@ -653,7 +695,7 @@ class SettingsWindow(Adw.ApplicationWindow):
 
             places = [("Right of the Mac", "right"), ("Left of the Mac", "left"),
                       ("Above the Mac", "above"), ("Below the Mac", "below")]
-            self._combo(g, "Position", places, saved.get("place", "right"), lambda v: set_field("place", v))
+            self._combo(g, "Position", places, saved.get("place", "right"), lambda v, set_field=set_field: set_field("place", v))
             modes = []
             for mode in m.get("availableModes", []):
                 res, _, hz = mode.partition("@")
@@ -661,12 +703,12 @@ class SettingsWindow(Adw.ApplicationWindow):
                 if label not in [x[0] for x in modes]:
                     modes.append((label, mode.replace("Hz", "")))
             self._combo(g, "Resolution", [("Best for this screen", "preferred")] + modes,
-                        saved.get("mode", "preferred"), lambda v: set_field("mode", v))
+                        saved.get("mode", "preferred"), lambda v, set_field=set_field: set_field("mode", v))
             self._combo(g, "Size of text and windows",
                         [("Automatic", "auto"), ("1×", 1), ("1.25×", 1.25), ("1.5×", 1.5), ("2×", 2)],
-                        saved.get("scale", "auto"), lambda v: set_field("scale", v))
+                        saved.get("scale", "auto"), lambda v, set_field=set_field: set_field("scale", v))
             mirror = Adw.SwitchRow(title="Mirror the built-in display", active=bool(saved.get("mirror")))
-            mirror.connect("notify::active", lambda r, _p: set_field("mirror", r.get_active()))
+            mirror.connect("notify::active", lambda r, _p, set_field=set_field: set_field("mirror", r.get_active()))
             g.add(mirror)
 
     def _combo(self, group, title, options, current, on_change):
@@ -1311,12 +1353,6 @@ class SettingsWindow(Adw.ApplicationWindow):
 
     def _on_close(self, *_):
         self._refresh_now()
-        if self.changed and (core.REPO / ".git").exists():
-            names = list(dict.fromkeys(self.changed))
-            msg = "Settings: " + ", ".join(names[:6]) + ("…" if len(names) > 6 else "")
-            rel = os.path.relpath(core.SETTINGS_PATH, core.REPO)
-            ok(["git", "-C", str(core.REPO), "add", rel])
-            ok(["git", "-C", str(core.REPO), "commit", "-q", "-m", msg, "--", rel])
         return False
 
 

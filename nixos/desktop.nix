@@ -263,7 +263,7 @@ in
   # Start Hyprland after you log in on the first text screen. If it ever
   # fails, you land back at the text screen; the other text screens
   # (Ctrl+Alt+F2 and up) never start it. To stay at text: touch ~/.no-desktop
-  environment.loginShellInit = ''
+  environment.loginShellInit = lib.mkIf (!config.services.greetd.enable) ''
     if [ -z "''${WAYLAND_DISPLAY:-}" ] && [ "''${XDG_VTNR:-}" = 1 ] \
       && [ ! -e "$HOME/.no-desktop" ] && command -v start-hyprland >/dev/null 2>&1; then
       start-hyprland

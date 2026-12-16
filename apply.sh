@@ -12,6 +12,11 @@
 set -euo pipefail
 
 mode=${1:-test}
+login=${2:-}
+if (( $# > 2 )) || [[ -n $login && $login != --graphical-login ]]; then
+  echo "Usage: $0 [test|switch|build|boot] [--graphical-login]" >&2
+  exit 2
+fi
 case $mode in
   test | switch | build | boot) ;;
   *)
@@ -27,7 +32,7 @@ if [[ ! -f $etc/flake.nix || ! -f $etc/owner.nix ]]; then
   exit 1
 fi
 
-sudo /run/current-system/sw/bin/bash "$here/deploy.sh" "$mode"
+sudo /run/current-system/sw/bin/bash "$here/deploy.sh" "$mode" "$login"
 if [[ $mode == build ]]; then exit 0; fi
 
 start_hint="To start Hyprland: if you're on the Mac's own screen, type exit and log in again."
@@ -35,16 +40,12 @@ start_hint="To start Hyprland: if you're on the Mac's own screen, type exit and 
 # Inside the desktop already: reload it so the change shows right away.
 if [[ $mode == test || $mode == switch ]] && [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; then
   sw=/run/current-system/sw/bin
-  "$sw/aurora-desktop" refresh --quiet || true
-  # Launchpad waits in the background; wait for the old instance to exit so it
-  # releases its D-Bus name, then launch explicitly from the current system.
-  pkill -f '[.]aurora-launchpad-wrapped' || true
-  pkill -f '[.]aurora-volume-wrapped' || true
-  for _ in $(seq 1 20); do
-    pgrep -f '[.]aurora-launchpad-wrapped' >/dev/null || break
-    sleep 0.05
-  done
-  setsid -f "$sw/aurora-launchpad" --gapplication-service >/dev/null 2>&1 || true
+  # The first upgrade retires the unsupervised Launchpad. Subsequent
+  # refreshes are handled entirely by systemd.
+  if ! systemctl --user is-active --quiet poppyos-launchpad.service; then
+    pkill -u "$UID" -f '[.]aurora-launchpad-wrapped --gapplication-service' || true
+  fi
+  "$sw/aurora-desktop" refresh --quiet
   # nixos-rebuild restarts polkit.service on system-path changes, leaving
   # hyprpolkitagent 0.2.0 unregistered until restarted.
   systemctl --user restart hyprpolkitagent.service >/dev/null 2>&1 || true

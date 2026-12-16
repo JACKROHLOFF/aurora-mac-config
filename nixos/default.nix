@@ -2,7 +2,7 @@
 #
 # apply.sh copies this folder to /etc/nixos/mac, and /etc/nixos/owner.nix
 # imports it. Edit the files here (in your home folder), never the copy.
-{ ... }:
+{ lib, ... }:
 {
   imports = [
     ./branding.nix
@@ -13,5 +13,6 @@
     ./desktop.nix
     ./mac.nix
     ./auth.nix
-  ];
+    ./session.nix
+  ] ++ lib.optional (builtins.pathExists ./graphical-login.enabled) ./greeter.nix;
 }

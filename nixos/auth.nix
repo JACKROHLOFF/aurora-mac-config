@@ -22,7 +22,7 @@ let
         };
       };
     };
-  services = [ "hyprlock" "swaylock" ] ++ lib.optional config.services.greetd.enable "greetd";
+  services = [ "hyprlock" "swaylock" ];
   watcher = pkgs.python3.withPackages (ps: [ ps.pygobject3 ]);
 in {
   security.pam.services = lib.genAttrs services rearm;

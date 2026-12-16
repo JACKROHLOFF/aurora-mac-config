@@ -5,6 +5,11 @@ umask 077
 export PATH=/run/current-system/sw/bin
 mode=${1:-}
 case "$mode" in build|test|boot|switch) ;; *) exit 2;; esac
+login=${2:-}
+if [[ -n $login && ( $login != --graphical-login || ( $mode != boot && $mode != build ) ) ]]; then
+  echo "Graphical login can only be built or staged for the next boot." >&2
+  exit 2
+fi
 source_dir=$(cd "$(dirname "$0")/nixos" && pwd)
 etc=/etc/nixos
 backup_root=/var/backups/poppyos
@@ -40,6 +45,18 @@ fi
 mkdir "$stage/mac"
 cp -R "$source_dir/." "$stage/mac/"
 find "$stage/mac" -name __pycache__ -type d -prune -exec rm -rf {} +
+# Keep a previously selected boot mode across future updates. Never replace
+# the getty of a running desktop with a new graphical login during activation.
+if [[ -f $etc/mac/graphical-login.enabled || $login == --graphical-login ]]; then
+  if [[ ( $mode == test || $mode == switch ) && ! -e /etc/pam.d/greetd ]]; then
+    echo "Graphical login is staged. Complete the attended boot before live changes." >&2
+    exit 1
+  fi
+  touch "$stage/mac/graphical-login.enabled"
+elif [[ -e $stage/mac/graphical-login.enabled ]]; then
+  echo "Use the explicit --graphical-login boot option to change the login method." >&2
+  exit 1
+fi
 chmod -R a+rX "$stage/mac"
 cd "$stage"
 umask 022

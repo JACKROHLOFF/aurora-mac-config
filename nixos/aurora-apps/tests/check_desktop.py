@@ -143,6 +143,26 @@ class GenerateTests(unittest.TestCase):
             self.assertIn("fingerprint {\n        enabled = true", conf)
 
 
+class ServiceTests(unittest.TestCase):
+    def test_desktop_starts_only_enabled_units(self):
+        s = core.defaults()["settings"]
+        s["dock"]["enabled"] = False
+        s["lock"]["enabled"] = False
+        with patch.object(desktop, "_migrate"), patch.object(subprocess, "run") as run:
+            desktop._manage(["idle", "dock", "icons"], s, "restart")
+            calls = [call.args[0] for call in run.call_args_list]
+            self.assertEqual(calls, [
+                ["systemctl", "--user", "stop", "poppyos-idle.service", "poppyos-dock.service"],
+                ["systemctl", "--user", "restart", "poppyos-icons.service"],
+            ])
+        with self.assertRaises(SystemExit):
+            desktop._unit("arbitrary")
+
+    def test_lock_command_is_current_system(self):
+        command = desktop._command("idle", core.defaults()["settings"])
+        self.assertIn("/run/current-system/sw/bin/aurora-desktop lock", command)
+
+
 class LockReadinessTests(unittest.TestCase):
     def test_lock_waits_for_compositor_marker(self):
         with tempfile.TemporaryDirectory() as tmp:
