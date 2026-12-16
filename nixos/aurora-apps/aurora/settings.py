@@ -80,7 +80,7 @@ class SettingsWindow(Adw.ApplicationWindow):
         self._fprint_busy = False
 
         self.toasts = Adw.ToastOverlay()
-        self.banner = Adw.Banner(title="The battery limit needs your password to take effect.",
+        self.banner = Adw.Banner(title="Apply the selected battery limit?",
                                  button_label="Apply…", revealed=False)
         self.banner.connect("button-clicked", lambda *_: self.apply_system())
 
@@ -150,6 +150,11 @@ class SettingsWindow(Adw.ApplicationWindow):
     # -- settings.json bindings -------------------------------------------------------
 
     def change(self, key, value, label=None):
+        if key == battery.KEY:
+            self.pending_limit = value
+            self.banner.set_title("Apply the selected battery limit?")
+            self.banner.set_revealed(True)
+            return
         try:
             if core.get(self.s, key) == value:
                 return
@@ -165,9 +170,6 @@ class SettingsWindow(Adw.ApplicationWindow):
             return
         self.s = core.load()
         parts = core.parts_for(key)
-        if "system" in parts:
-            self.banner.set_title("Apply the new battery charge limit?")
-            self.banner.set_revealed(True)
         self.pending_parts.update(p for p in parts if p != "system")
         if self.refresh_source:
             GLib.source_remove(self.refresh_source)
@@ -1001,14 +1003,15 @@ class SettingsWindow(Adw.ApplicationWindow):
                 g.add(Adw.ActionRow(title=title, subtitle=value.replace("-", " ")))
         self.power_profiles(g)
         h = self.group(page, "Battery Health", "Stopping at 80% keeps the battery healthy when the Mac is usually plugged in.")
-        self.choice(h, "Charge limit", "battery.chargeLimitPercent", [("No limit", None), ("80%", 80)],
-                    subtitle="Apply changes only the battery limit.")
-        limit = battery.read_limit()
-        if limit is None:
-            self.banner.set_title("Battery limit readback is unavailable.")
-            self.banner.set_revealed(True)
-        elif limit != (self.s["battery"]["chargeLimitPercent"] or 100):
-            self.banner.set_title(f"Battery currently set to {limit}%. Apply the selected limit?")
+        limit = self.pending_limit = self.s["battery"]["chargeLimitPercent"]
+        options = [("No limit", None), ("80%", 80)]
+        if limit not in (None, 80):
+            options.append((f"Unsupported ({limit}%)", limit))
+        self.limit_row = self.choice(h, "Charge limit", battery.KEY, options,
+                                     subtitle="UPower resumes below 75% and stops at 80% when enabled.")
+        self.limit_row.set_sensitive(not self._applying_limit)
+        if not battery.matches(battery.thresholds(), limit):
+            self.banner.set_title("Charge limit unverified. Choose 80% or No limit and apply.")
             self.banner.set_revealed(True)
 
     def power_profiles(self, group):
@@ -1066,19 +1069,22 @@ class SettingsWindow(Adw.ApplicationWindow):
     def apply_system(self):
         if self._applying_limit:
             return
-        limit = self.s["battery"]["chargeLimitPercent"]
+        limit = self.pending_limit
         self._applying_limit = True
+        self.limit_row.set_sensitive(False)
         self.banner.set_title("Applying battery limit…")
         self.banner.set_sensitive(False)
 
         def done(error):
             self._applying_limit = False
+            self.limit_row.set_sensitive(True)
             self.banner.set_sensitive(True)
             if error:
                 self.banner.set_title(error)
-            elif self.s["battery"]["chargeLimitPercent"] != limit:
+            elif self.pending_limit != limit:
                 self.banner.set_title("Apply the new battery charge limit?")
             else:
+                self.s = core.load()
                 self.banner.set_revealed(False)
                 self.toast("Battery limit verified.")
 
@@ -1352,6 +1358,9 @@ class SettingsWindow(Adw.ApplicationWindow):
     # -- closing --------------------------------------------------------------------
 
     def _on_close(self, *_):
+        if self._applying_limit:
+            self.toast("Waiting for battery verification…")
+            return True
         self._refresh_now()
         return False
 

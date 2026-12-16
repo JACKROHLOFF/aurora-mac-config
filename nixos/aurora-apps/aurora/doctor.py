@@ -13,7 +13,7 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 
-from . import core
+from . import core, login, battery as charging
 
 SYSTEM_SERVICES = [
     "polkit.service",
@@ -366,48 +366,26 @@ def _touchid_and_auth_info(services):
         and agent_ts < polkit_ts
     )
 
-    keyring_locked = None
-    keyring_label = None
-    res_l = _run([
-        "busctl", "--user", "get-property",
-        "org.freedesktop.secrets", "/org/freedesktop/secrets/aliases/default",
-        "org.freedesktop.Secret.Collection", "Locked",
-    ], timeout=3)
-    if res_l.returncode == 0:
-        if "true" in res_l.stdout:
-            keyring_locked = True
-        elif "false" in res_l.stdout:
-            keyring_locked = False
-    res_n = _run([
-        "busctl", "--user", "get-property",
-        "org.freedesktop.secrets", "/org/freedesktop/secrets/aliases/default",
-        "org.freedesktop.Secret.Collection", "Label",
-    ], timeout=3)
-    if res_n.returncode == 0:
-        m = re.search(r'"([^"]*)"', res_n.stdout)
-        if m:
-            keyring_label = m.group(1)
-
     return {
         "reader_present": reader_present,
         "fingerprints_enrolled": enrolled,  # True / False / None (never finger names)
         "polkit_agent_active": agent.get("active") == "active",
         "polkit_agent_stale": agent_stale,
-        "keyring_default_label": keyring_label,
-        "keyring_locked": keyring_locked,
+        **login.metadata(),
     }
 
 
 def _hardware_info(settings):
     bat = Path("/sys/class/power_supply/macsmc-battery")
+    state = charging.thresholds()
     battery = {
         "available": bat.is_dir(),
         "status": _read_text(bat / "status"),
         "capacity_percent": int(_read_text(bat / "capacity")) if (_read_text(bat / "capacity") or "").isdigit() else None,
         "cycle_count": int(_read_text(bat / "cycle_count")) if (_read_text(bat / "cycle_count") or "").isdigit() else None,
         "charge_limit_configured": settings["battery"]["chargeLimitPercent"],
-        "charge_limit_readback": int(_read_text(bat / "charge_control_end_threshold"))
-        if (_read_text(bat / "charge_control_end_threshold") or "").isdigit() else None,
+        "charge_limit_readback": state.get("end"),
+        "charge_policy": state,
     }
 
     ppd = _run(["powerprofilesctl", "get"], timeout=3)
@@ -584,6 +562,12 @@ def summarize_buckets(report):
 
     # Auth & Touch ID
     auth = report["auth"]
+    if "keyring_login_default" in auth:
+        issues = login.problems(auth)
+        if issues:
+            untested.extend("keyring:" + issue for issue in issues)
+        else:
+            active.append("keyring:Login unlocked and default, old collection locked")
     if auth["polkit_agent_stale"]:
         failed.append("auth:hyprpolkitagent stale after polkitd restart")
     elif auth["polkit_agent_active"]:
@@ -646,11 +630,13 @@ def summarize_buckets(report):
     hw = report["hardware"]
     bat = hw.get("battery", {})
     if bat.get("available"):
-        limit = bat.get("charge_limit_readback")
-        if limit is None:
-            untested.append("battery:charge limit unavailable")
-        elif limit != (bat.get("charge_limit_configured") or 100):
-            failed.append("battery:requested and reported limits differ")
+        state = bat.get("charge_policy", {})
+        if not state.get("supported") or "enabled" not in state:
+            untested.append("battery:UPower charge control unavailable")
+        elif not charging.matches(state, bat.get("charge_limit_configured")):
+            failed.append("battery:settings, UPower and hardware thresholds disagree")
+        else:
+            active.append("battery:75/80 enabled" if state["enabled"] else "battery:No limit (100/100)")
     if hw["power_mode"]["services_agree"]:
         active.append(f"power-mode:{hw['power_mode']['daemon_profile']} (ppd+budget+modes agree)")
     elif hw["power_mode"]["daemon_profile"]:

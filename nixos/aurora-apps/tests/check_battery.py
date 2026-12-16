@@ -24,21 +24,46 @@ class BatteryTest(unittest.TestCase):
             battery.measure(sleep, 30)
         return output.getvalue()
 
-    def test_limit_is_not_a_rebuild(self):
+    off = dict(enabled=False, supported=True, start=100, end=100, profile=[75, 80])
+    on = dict(enabled=True, supported=True, start=75, end=80, profile=[75, 80])
+
+    def test_thresholds(self):
+        self.assertTrue(battery.matches(self.off, None))
+        self.assertTrue(battery.matches(self.on, 80))
+        for state in [self.off, {}, dict(self.on, start=100), dict(self.on, enabled=False),
+                      dict(self.on, supported=False), dict(self.on, profile=[70, 80])]:
+            self.assertFalse(battery.matches(state, 80))
+        for value in (True, 49, 75, 100, 101, "80", 80.0):
+            self.assertTrue(battery.apply_limit(value))
+
+    def test_policy_transaction(self):
+        import tempfile
+        from pathlib import Path
         from aurora import core
-        with patch.object(core, "ok", return_value=subprocess.CompletedProcess([], 0)) as run:
-            for value in (True, 49, 101, "80", 80.5):
-                self.assertTrue(battery.apply_limit(value))
-            run.assert_not_called()
-            for value, target in [(80, 80), (None, 100)]:
-                with patch.object(battery, "read_limit", return_value=target):
-                    self.assertIsNone(battery.apply_limit(value))
-                run.assert_called_with(["/run/current-system/sw/bin/systemctl", "start",
-                                        f"poppyos-charge@{target}.service"], timeout=120)
-            with patch.object(battery, "read_limit", return_value=100):
-                self.assertTrue(battery.apply_limit(80))
-            run.return_value = subprocess.CompletedProcess([], 1)
+        with (tempfile.TemporaryDirectory() as tmp,
+              patch.object(core, "SETTINGS_PATH", Path(tmp)/"prefs.json"),
+              patch.object(core, "LEGACY_SETTINGS", None),
+              patch.object(battery, "thresholds") as state,
+              patch.object(battery.subprocess, "run") as call,
+              patch.object(battery.time, "sleep")):
+            state.side_effect = [self.off, self.off, self.on]
+            self.assertIsNone(battery.apply_limit(80))
+            self.assertEqual(call.call_args.args[0][-3:], ["EnableChargeThreshold", "b", "true"])
+            self.assertEqual(core.load()["battery"]["chargeLimitPercent"], 80)
+            state.side_effect = None
+            state.return_value = self.on
+            call.side_effect = subprocess.CalledProcessError(1, "busctl")
             self.assertTrue(battery.apply_limit(None))
+            call.side_effect = None
+            self.assertTrue(battery.apply_limit(None))
+            state.side_effect = [self.on, self.off, self.off, self.on]
+            with patch.object(core, "set_value", side_effect=OSError):
+                self.assertTrue(battery.apply_limit(None))
+            self.assertEqual(call.call_args.args[0][-1], "true")
+            self.assertEqual(core.load()["battery"]["chargeLimitPercent"], 80)
+            state.side_effect = [self.on, self.off]
+            self.assertIsNone(battery.apply_limit(None, reset=True))
+            self.assertIsNone(core.load()["battery"]["chargeLimitPercent"])
 
     def test_rates(self):
         self.assertIn("1.00 W average", self.sample())

@@ -14,7 +14,7 @@ This is the owner's NixOS configuration for a 16-inch MacBook Pro (M4 Pro, board
   - `hyprland.lua` runs `aurora-desktop generate hyprland` and `dofile`s `settings.lua` each time it loads.
   - Settings (`settings.py`) and `aurora-desktop set KEY VALUE` write settings.json and refresh only the parts named in `core.PARTS_FOR`.
 - To add a setting: add it with its default to `defaults.json`, use it in `generate.py` (or `hyprland.lua` via `S.*`), map its group in `core.PARTS_FOR`, add a control in `settings.py`, and list it in the README table.
-- The battery limit uses a dedicated systemd service with hardware readback. Never activate a system generation to apply a preference.
+- The battery limit uses Aurora UPower with enabled-state and start/end hardware readback. Never activate a system generation to apply a preference.
 - Desktop components are supervised by poppyos-*.service user units. Settings never commits personal changes to Git.
 
 ## PoppyOS

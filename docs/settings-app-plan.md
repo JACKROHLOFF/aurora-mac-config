@@ -4,7 +4,7 @@ Built in version 2: `nixos/aurora-apps/aurora/settings.py` (Python, GTK 4, libad
 
 ## The one rule
 
-Settings and the CLI use `~/.config/aurora/settings.json`. The first edit imports existing choices from `nixos/settings.json`. Use `aurora-desktop set` for serialized and validated edits, or `aurora-desktop reset SECTION` to restore one section. The battery Apply button uses the dedicated charge-limit unit. Display changes from Settings have a 15-second preview before saving.
+Settings and the CLI use `~/.config/aurora/settings.json`. The first edit imports existing choices from `nixos/settings.json`. Use `aurora-desktop set` for serialized and validated edits, or `aurora-desktop reset SECTION` to restore one section. Battery Apply calls UPower and saves only after verifying its enabled state and both controller thresholds. Display changes from Settings have a 15-second preview before saving.
 
 Things that change all the time stay out of `settings.json`; Settings talks to the services that run them:
 

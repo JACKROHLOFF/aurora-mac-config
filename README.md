@@ -16,6 +16,8 @@ It downloads this repository to `~/aurora-mac-config` and applies it until the n
 ~/aurora-mac-config/apply.sh switch
 ```
 
+For the J616 graphical login rollout, use [one attended boot](docs/ATTENDED-BOOT.md) to check Login, battery persistence and recovery.
+
 See [recovery and deployment](docs/RECOVERY.md), the [first-day walkthrough](docs/DAY-ONE.md) and [hardware checks](docs/HARDWARE.md) for speaker protection, power modes, video decoding and battery benchmarks.
 
 ## What you get
@@ -67,7 +69,7 @@ Personal changes are saved in `~/.config/aurora/settings.json` on first edit. Th
 | `display.panelVrr`, `display.autoHdr` | Adaptive refresh (ProMotion) on the built-in screen (`1` on, `2` only for full-screen apps, `0` off); HDR for full-screen videos and games | on, on |
 | `display.external` | External screens by name (`"DP-1": {"place": "right", "mode": "preferred", "scale": "auto", "mirror": false}`), set in Settings → Displays | none |
 | `launchpad.hiddenApps` | Apps to leave out of the App Library, by desktop file name | none |
-| `battery.chargeLimitPercent` | Stop charging at 80% (`null` = no limit). Apply authorizes only the battery service and verifies the hardware reading | no limit |
+| `battery.chargeLimitPercent` | Stop charging at 80% (`null` = no limit). Apply checks UPower and both controller thresholds before saving | no limit |
 
 ## Keys
 
@@ -118,7 +120,7 @@ The same as on a Mac: ⌘ is Command (Super), ⌥ Option, ⌃ Control, ⇧ Shift
 | `nixos/unfree.nix` | The apps that aren't open source and are allowed in (Claude Code, the Claude app, Chrome). |
 | `nixos/claude-code.nix` | Claude Code. |
 | `nixos/claude-desktop.nix`, `claude-desktop-package.nix` | The Claude desktop app, unpacked from Anthropic's official arm64 .deb (update instructions inside). |
-| `nixos/mac.nix` | Battery charge limit, and the time zone following your location. |
+| `nixos/mac.nix` | Power profiles, speaker upgrade support and automatic time zone. |
 | `setup.sh` | The one-line setup: downloads or updates this repository, then runs `apply.sh`. |
 | `apply.sh` | Puts the config in place, rebuilds, and refreshes the desktop. |
 | `CLAUDE.md` | Notes for AI agents editing this repository. |

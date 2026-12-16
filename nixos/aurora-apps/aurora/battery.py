@@ -1,5 +1,6 @@
 """Measure one unplugged workload or deep sleep without triggering suspend."""
 import argparse
+import json
 from pathlib import Path
 import subprocess
 import time
@@ -9,29 +10,92 @@ def read(path):
     return Path(path).read_text().strip()
 
 
-LIMIT = Path("/sys/class/power_supply/macsmc-battery/charge_control_end_threshold")
+DEVICE = "/org/freedesktop/UPower/devices/battery_macsmc_battery"
+SERVICE = "org.freedesktop.UPower"
+INTERFACE = SERVICE + ".Device"
+BAT = Path("/sys/class/power_supply/macsmc-battery")
+KEY = "battery.chargeLimitPercent"
+ERRORS = (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, IndexError)
 
 
-def read_limit():
+def thresholds():
+    """The advertised UPower thresholds can remain 75/80 while disabled."""
+    data = {}
     try:
-        return int(LIMIT.read_text())
-    except (ValueError, OSError):
-        return None
+        for name in ("start", "end"):
+            data[name] = int(read(BAT / f"charge_control_{name}_threshold"))
+        raw = subprocess.check_output([
+            "busctl", "--system", "--json=short", "call", SERVICE, DEVICE,
+            "org.freedesktop.DBus.Properties", "GetAll", "s", INTERFACE,
+        ], timeout=4, stderr=subprocess.DEVNULL)
+        props = json.loads(raw)["data"][0]
+        if props["NativePath"]["data"] != BAT.name:
+            return data
+        for key, field in (("supported", "Supported"), ("enabled", "Enabled")):
+            data[key] = props["ChargeThreshold" + field]["data"]
+        data["profile"] = [props["Charge" + key + "Threshold"]["data"] for key in ("Start", "End")]
+    except ERRORS:
+        pass
+    return data
 
 
-def apply_limit(limit):
-    # The UI and CLI share this path. No shell, repository or rebuild involved.
-    from . import core
-    value = 100 if limit is None else limit
-    if type(value) is not int or not 50 <= value <= 100:
-        return "Choose a whole number between 50 and 100."
-    result = core.ok(["/run/current-system/sw/bin/systemctl", "start",
-                      f"poppyos-charge@{value}.service"], timeout=120)
-    if result.returncode:
-        return "Could not apply the limit. Check authorization and try again."
-    if read_limit() != value:
-        return "The battery did not report the requested limit."
+def matches(state, limit):
+    if limit is not None and (type(limit) is not int or limit != 80):
+        return False
+    enabled = limit is not None
+    return (state.get("supported") is True and state.get("enabled") is enabled
+            and (not enabled or state.get("profile") == [75, 80])
+            and [state.get("start"), state.get("end")] == ([75, 80] if enabled else [100, 100]))
+
+
+def _request(limit):
+    subprocess.run(["busctl", "--system", "--allow-interactive-authorization=yes", "call",
+                    SERVICE, DEVICE, INTERFACE, "EnableChargeThreshold", "b",
+                    "true" if limit is not None else "false"],
+                   timeout=120, check=True, capture_output=True)
+    for _ in range(12):
+        if matches(thresholds(), limit):
+            return
+        time.sleep(0.25)
+    raise ValueError("threshold readback failed")
+
+
+def apply_limit(limit, *, reset=False, persist=True):
+    from . import core, preferences
+    if limit is not None and (type(limit) is not int or limit != 80):
+        return "Choose 80 or null (No limit)."
+    try:
+        with preferences.locked(core.SETTINGS_PATH.with_name("charge-policy")):
+            before = thresholds()
+            if before.get("supported") is not True or type(before.get("enabled")) is not bool:
+                return "UPower charge control is unavailable. Check Doctor."
+            previous = 80 if before["enabled"] else None
+            change = not matches(before, limit)
+            try:
+                if change:
+                    _request(limit)
+                if persist:
+                    if reset:
+                        core.reset_section("battery")
+                    else:
+                        core.set_value(KEY, limit)
+            except ERRORS:
+                if change and not matches(thresholds(), previous):
+                    try:
+                        _request(previous)
+                    except ERRORS:
+                        return "Could not restore the previous charging policy. Check Doctor now."
+                return "Charge limit was not saved. Check authorization, hardware and settings, then retry."
+    except OSError:
+        return "Cannot lock battery preferences. Check settings directory permissions."
     return None
+
+
+def charge_sample():
+    state = thresholds()
+    state.update(capacity=int(read(BAT / "capacity")), status=read(BAT / "status"),
+                 ac=int(read(BAT.parent / "macsmc-ac/online")), suspend_count=counters()[0])
+    return state
 
 
 def energy():
@@ -94,9 +158,12 @@ def measure(sleep, minutes):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["awake", "sleep"])
+    parser.add_argument("mode", choices=["awake", "sleep", "charge"])
     parser.add_argument("--minutes", type=int, default=30)
     args = parser.parse_args()
+    if args.mode == "charge":
+        print(json.dumps(charge_sample(), sort_keys=True))
+        return
     if args.minutes < 30:
         parser.error("Use at least 30 minutes for a meaningful reading.")
     measure(args.mode == "sleep", args.minutes)

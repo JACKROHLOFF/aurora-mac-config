@@ -145,7 +145,7 @@ def refresh(parts=None):
     _manage([part for part in parts if part in PARTS], s, "restart")
     if "system" in parts:
         from . import battery
-        error = battery.apply_limit(s["battery"]["chargeLimitPercent"])
+        error = battery.apply_limit(s["battery"]["chargeLimitPercent"], persist=False)
         if error:
             raise SystemExit(error)
 
@@ -614,6 +614,15 @@ def main(argv=None):
                          and not isinstance(value, bool) and not isinstance(current, bool)))
         if not same_kind:
             raise SystemExit(f"{key} should be like {json.dumps(current)}, not {json.dumps(value)}.")
+        if key == "battery.chargeLimitPercent":
+            from . import battery
+            error = battery.apply_limit(value)
+            if error:
+                raise SystemExit(error)
+            print(f"{key} = {json.dumps(value)}")
+            return
+        if key == "battery":
+            raise SystemExit("Use battery.chargeLimitPercent.")
         try:
             core.set_value(key, value)
         except (OSError, ValueError) as exc:
@@ -623,6 +632,12 @@ def main(argv=None):
     elif cmd == "reset":
         if len(args) != 1 or args[0] not in core.defaults()["settings"]:
             raise SystemExit("Usage: aurora-desktop reset SECTION")
+        if args[0] == "battery":
+            from . import battery
+            error = battery.apply_limit(None, reset=True)
+            if error:
+                raise SystemExit(error)
+            return
         core.reset_section(args[0])
         refresh(core.parts_for(args[0]))
     elif cmd == "get":

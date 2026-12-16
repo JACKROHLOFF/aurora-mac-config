@@ -29,25 +29,5 @@
   services.automatic-timezoned.enable = true;
   time.timeZone = lib.mkForce null;
 
-  # systemd authorizes start through Polkit. The service can change only
-  # this device and its own saved threshold, never the system generation.
-  systemd.services."poppyos-charge@" = {
-    description = "Apply and verify Mac battery charge limit";
-    serviceConfig = {
-      Type = "oneshot";
-      StateDirectory = "poppyos-charge";
-      StateDirectoryMode = "0700";
-      ExecStart = "${pkgs.python3}/bin/python3 -I ${./charge-limit.py} %i";
-      ProtectSystem = "strict";
-      ProtectHome = true;
-      PrivateNetwork = true;
-      PrivateTmp = true;
-      NoNewPrivileges = true;
-      CapabilityBoundingSet = "";
-      TimeoutStartSec = 15;
-    };
-  };
-  services.udev.extraRules = ''
-    ACTION=="add", SUBSYSTEM=="power_supply", KERNEL=="macsmc-battery", TAG+="systemd", ENV{SYSTEMD_WANTS}+="poppyos-charge@restore.service"
-  '';
+  # Aurora UPower owns charge thresholds and their persistence.
 }

@@ -1,16 +1,11 @@
 """Fault injection with isolated config paths, fake rebuild and fake sysfs."""
-import importlib.util
 import os
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location("charge", ROOT/"nixos/charge-limit.py")
-charge = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(charge)
 
 
 class Deployment(unittest.TestCase):
@@ -36,6 +31,8 @@ test "$1" != "$FAIL"
         # Do not add root-path overrides to the deployed script.
         text = (ROOT/"deploy.sh").read_text()
         for old, new in {
+            "/var/lib/poppyos-charge/limit": str(r/"legacy"),
+            "/sys/class/power_supply/macsmc-battery": str(r/"battery"),
             "etc=/etc/nixos": f"etc={self.etc}", "backup_root=/var/backups/poppyos": f"backup_root={r}/backups",
             "/run/poppyos-deploy.lock": f"{r}/lock", "/var/tmp/poppyos.": f"{r}/stage.",
             "/etc/.poppyos.": f"{r}/work.", "export PATH=/run/current-system/sw/bin": f"export PATH={r}:$PATH",
@@ -67,20 +64,27 @@ test "$1" != "$FAIL"
         self.assertTrue(list(self.root.glob("backups/*/nixos/mac/old")))
         self.assertEqual((self.etc/"owner-base.nix").read_text(), "unchanged")
 
-    def test_charge_restore_and_failure(self):
-        device = self.root/"fake_sysfs"
-        device.write_text("100")
-        for request, want in [("80", 80), ("restore", 80), ("100", 100)]:
-            charge.apply(request, device, self.root)
-            self.assertEqual(int(device.read_text()), want)
-            self.assertEqual(int((self.root/"limit").read_text()), want)
-            device.write_text("100")
-        with self.assertRaises(ValueError):
-            charge.apply("101", device, self.root)
-        with patch.object(charge.os, "replace", side_effect=OSError), self.assertRaises(OSError):
-            charge.apply("80", device, self.root)
-        self.assertEqual(int(device.read_text()), 100)
-        self.assertEqual(int((self.root/"limit").read_text()), 100)
+    def test_legacy_retirement(self):
+        old = self.root/"legacy"
+        old.write_text("80")
+        device = self.root/"battery"
+        device.mkdir()
+        for name, value in (("start", "75"), ("end", "80")):
+            (device/f"charge_control_{name}_threshold").write_text(value)
+        busctl = self.root/"busctl"
+        busctl.write_text("#!/bin/sh\necho b true\n")
+        busctl.chmod(0o700)
+        self.deploy("build")
+        self.deploy("test", "test")
+        self.assertTrue(old.exists())
+        old.write_text("65")
+        self.deploy("test", "unsupported")
+        old.write_text("100")
+        self.deploy("test", "mismatch")
+        old.write_text("80")
+        self.deploy("test")
+        self.assertFalse(old.exists())
+        self.assertEqual(next(self.root.glob("backups/*/legacy-charge-limit")).read_text(), "80")
 
 
 if __name__ == "__main__":

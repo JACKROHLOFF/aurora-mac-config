@@ -32,6 +32,10 @@ if [[ ! -f $etc/flake.nix || ! -f $etc/owner.nix ]]; then
   exit 1
 fi
 
+if [[ $mode == boot && ! -e /etc/pam.d/greetd &&
+      ( $login == --graphical-login || -f $etc/mac/graphical-login.enabled ) ]]; then
+  /run/current-system/sw/bin/poppyos-login-check pre-boot
+fi
 sudo /run/current-system/sw/bin/bash "$here/deploy.sh" "$mode" "$login"
 if [[ $mode == build ]]; then exit 0; fi
 

@@ -25,19 +25,32 @@ for mode in console graphical; do
   for name in hyprlock swaylock login; do
     grep -q 'auth optional .*pam_aurora_touchid.so' "$out/etc/pam.d/$name"
   done
+  grep -q '^auth .*pam_gnome_keyring.so' "$out/etc/pam.d/login"
+  grep -q '^session .*pam_gnome_keyring.so auto_start' "$out/etc/pam.d/login"
   if [[ $mode == graphical ]]; then
     grep -q 'auth substack login' "$out/etc/pam.d/greetd"
     grep -q 'session include login' "$out/etc/pam.d/greetd"
     test -f "$out/etc/greetd/regreet.toml"
+    grep -q 'pam_env.so.*pam/environment' "$out/etc/pam.d/login"
+    sessions=$(grep '^XDG_DATA_DIRS' "$out/etc/pam/environment" | grep -oE '/nix/store/[a-z0-9]+-desktops/share')
+    launcher=$(sed -n 's/^Exec=//p' "$sessions/wayland-sessions/hyprland.desktop")
+    test -x "$launcher"
+    if grep -qs -- '--autologin' "$out"/etc/systemd/system/getty@.service.d/*; then exit 1; fi
   else
     test ! -e "$out/etc/pam.d/greetd"
   fi
   if [[ $mode == console ]]; then
+    python3 -B tests/check_backup.py "$out/sw/bin/poppyos-keyring-backup"
     read -r py script _ < <(sed -n 's/^ExecStart=//p' "$out/etc/systemd/user/poppyos-polkit-watch.service")
     env -u PYTHONPATH -u GI_TYPELIB_PATH dbus-run-session "$py" tests/check_polkit.py "$py" "$script"
   fi
   systemd-analyze --user verify "$out"/etc/systemd/user/poppyos-*.service
-  systemd-analyze verify "$out/etc/systemd/system/poppyos-charge@.service"
+  test ! -e "$out/etc/systemd/system/poppyos-charge@.service"
+  if grep -rsq 'poppyos-charge@' "$out/etc/udev/rules.d"; then exit 1; fi
+  for tool in poppyos-login-check poppyos-keyring-backup seahorse; do
+    test -x "$out/sw/bin/$tool"
+  done
+  "$out/sw/bin/poppyos-login-check" --help > /dev/null
   env -u HYPRLAND_INSTANCE_SIGNATURE -u WAYLAND_DISPLAY HOME="$scratch/home" XDG_RUNTIME_DIR="$scratch/home" \
     DBUS_SESSION_BUS_ADDRESS="unix:path=$scratch/none" Hyprland --verify-config --config "$out/etc/xdg/hypr/hyprland.lua" > "$scratch/config" 2>&1 || { tail -30 "$scratch/config"; exit 1; }
   grep 'config ok' "$scratch/config"

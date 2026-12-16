@@ -4,6 +4,24 @@ Run `./apply.sh` from the repository to try the system until reboot. Use
 `./apply.sh switch` to keep it. A temporary system activation does not roll
 back changes made by Aurora's speaker upgrade to its own persistent state.
 
+## J616 charge-limit verification
+
+Use the [attended boot guide](ATTENDED-BOOT.md) for the combined login and charge test.
+The pinned Aurora UPower service owns persistence. The old systemd writer and
+udev restore rule have been retired. For a read-only sample, use
+`/run/current-system/sw/bin/aurora-battery-bench charge`.
+
+| Observation on 2026-12-15, local time | UPower enabled | Hardware start / end | Result |
+|---|---|---|---|
+| 17:46, temporary system 4pnzqv0v, AC, Full at 100% | No | 100 / 100 | Baseline |
+| 17:46, set 80 through the CLI, checked twice | Yes | 75 / 80 | Doctor agreed with the saved setting |
+| 17:47, restored No limit, AC, Full at 100% | No | 100 / 100 | Saved null, Doctor clear |
+
+The advertised profile stayed 75/80 throughout. This confirms the controller
+accepted changes. AC reconnection, lid suspend, cold boot persistence, real
+charging from below 75% to cutoff and resumed charging after restoring No
+limit still need observations.
+
 ## Speakers
 
 ```bash

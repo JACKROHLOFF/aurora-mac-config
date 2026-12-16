@@ -50,6 +50,4 @@ The first successful edit migrates the previous repository choices to `~/.config
 
 ## Before trying graphical login
 
-Keep the known-good console generation. Run `python3 tests/check_login.py` if Python is available to check collection consistency without reading any items. Check that password recovery works on tty2 and that the current login keyring can be unlocked. Back up keyrings to private protected storage first. Verify existing saved sign-ins. Changing the Secret Service default alone does not migrate their contents. Do not delete the original collection or change aliases until the new one has been verified.
-
-Use `./apply.sh build --graphical-login` to build the separate candidate. Only after checking recovery and keyring readiness, use `./apply.sh boot --graphical-login` for an attended boot. The selected login mode persists in the deployed configuration. The script blocks live activation of this pending transition. If rolling back, restore the prior managed configuration before the next deployment.
+Use [the attended boot guide](ATTENDED-BOOT.md) for backup, Login selection, battery testing and rollback. The initial graphical boot preflight runs from Hyprland before sudo. A generation rollback does not undo a keyring change or UPower policy. Keep the console backup made immediately before the boot deployment. If rolling back, recover that managed configuration before deploying again.

@@ -60,6 +60,13 @@ in
   environment.etc."xdg/hypr/hyprland.lua".text = hyprlandHeader + builtins.readFile ./hyprland.lua;
 
   environment.systemPackages = with pkgs; [
+    seahorse
+    age # offline recovery of the encrypted keyring archive
+    (writeShellApplication {
+      name = "poppyos-keyring-backup";
+      runtimeInputs = [ age gnutar coreutils ];
+      text = builtins.readFile ./keyring-backup.sh;
+    })
     aurora-apps # aurora-desktop, Settings, Launchpad, Control Center
     # Web browser (the default). It keeps passwords and sign-ins in the
     # keyring, so they're encrypted with your login password.

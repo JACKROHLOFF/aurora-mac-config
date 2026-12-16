@@ -65,6 +65,22 @@ if [[ $mode == build ]]; then
   echo "Candidate built. No system configuration was changed."
   exit 0
 fi
+# Never silently discard a pre-UPower preference or change it during a build.
+legacy=/var/lib/poppyos-charge/limit
+if [[ -f $legacy ]]; then
+  case $(cat "$legacy") in
+    80) expected="b true"; start=75; end=80 ;;
+    100) expected="b false"; start=100; end=100 ;;
+    *) echo "Legacy threshold unsupported. Choose 80 or No limit before deployment." >&2; exit 1 ;;
+  esac
+  device=/sys/class/power_supply/macsmc-battery
+  if [[ $(busctl --system get-property org.freedesktop.UPower /org/freedesktop/UPower/devices/battery_macsmc_battery org.freedesktop.UPower.Device ChargeThresholdEnabled) != "$expected" ||
+        $(cat "$device/charge_control_start_threshold") != "$start" ||
+        $(cat "$device/charge_control_end_threshold") != "$end" ]]; then
+    echo "Legacy threshold differs from UPower. Reconcile before deployment." >&2
+    exit 1
+  fi
+fi
 install -d -m 700 "$backup_root"
 backup=$(mktemp -d "$backup_root/$(date +%Y%m%d-%H%M%S).XXXXXXXX")
 cp -a "$etc" "$backup/nixos"
@@ -100,4 +116,7 @@ if [[ ! -e $etc/owner-base.nix ]]; then
 fi
 nixos-rebuild "$mode" --flake "path:$stage#aurora" --no-write-lock-file
 trap - EXIT
+if [[ -f $legacy ]]; then
+  mv "$legacy" "$backup/legacy-charge-limit" || echo "Check legacy charge state in $legacy." >&2
+fi
 rm -rf "$work" "$stage"
